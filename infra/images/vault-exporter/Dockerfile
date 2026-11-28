@@ -3,7 +3,7 @@
 # repository root. It needs only the standard library and internal/vaultwatch. The image
 # it runs in has no shell and no package manager, and runs as an unprivileged user. Each
 # base image is pinned by digest.
-FROM golang:1.26.2-alpine@sha256:f85330846cde1e57ca9ec309382da3b8e6ae3ab943d2739500e08c86393a21b1 AS build
+FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY internal/vaultwatch internal/vaultwatch
