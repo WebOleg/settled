@@ -11,6 +11,15 @@ runs Kubernetes nodes as Docker containers, the same way on a Mac and on a CI ru
 One node, its image pinned by digest: `kindest/node:v1.37.0`, the image kind v0.33.0
 was released with. The API server listens on 127.0.0.1 only.
 
+The node pulls Docker Hub's images through a pull-through cache, as kind's documentation
+on local registries sets one up ([registry.sh](../../scripts/k8s/registry.sh)): a
+registry container on the cluster's Docker network only, with no port on this machine,
+keeping what it fetched in a volume that outlives the cluster. Each image is fetched
+from Docker Hub once, with its digest unchanged, and a cluster made again pulls it from
+the cache; if the cache does not answer, the node asks Docker Hub itself. Without it,
+the L1's four images once took 38 minutes to pull into a new cluster, with nothing in
+the logs: Docker Hub was not limiting this address, the connection stalled.
+
 kind, kustomize and kubeconform are pinned in [tools/go.mod](../../tools/go.mod), their
 sums checked by Go against `tools/go.sum`, and built into `.devnet/bin`
 ([scripts/lib/k8s.sh](../../scripts/lib/k8s.sh)): the same versions on every machine and
@@ -54,6 +63,7 @@ for the service `geth`, and geth reads it as its own `--port`.
 | Each manifest is valid for Kubernetes 1.37, strictly, against schemas pinned to a commit | `make check-k8s` (kubeconform) |
 | Each manifest holds to the rules above; each breach is named | `make check-k8s` ([cmd/k8s-lint](../../cmd/k8s-lint/main.go)), and its tests: one per rule |
 | The cluster runs the pinned node image and Kubernetes version | `make k8s-up` |
+| A cluster made again pulls the L1's images from the cache, which holds each of them | `make k8s-up`, then the cache's catalog |
 | A privileged pod and a pod that may run as root are refused, in each namespace and in a new one with no label; a restricted pod is admitted | `make k8s-check` |
 | Two pods in one namespace cannot reach each other until a policy names both ends and the port; then they can, by name; a pod in another namespace still cannot | `make k8s-check` |
 | The L1 on the cluster passes the same `l1-check` as in compose, finalizes, includes a blob transaction, and every pod runs unprivileged | `make k8s-l1-check` |
