@@ -50,6 +50,7 @@ spec:
 
 func run(t *testing.T, manifests string) []string {
 	t.Helper()
+	registries = map[string]bool{"docker.io": true}
 	objects, err := read(strings.NewReader(manifests))
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +80,7 @@ func TestLint_eachBreachIsNamed(t *testing.T) {
 		{"no cpu request", "requests: {cpu: 10m, memory: 16Mi}", "requests: {memory: 16Mi}", "requests no cpu"},
 		{"a token", "automountServiceAccountToken: false", "automountServiceAccountToken: true", "mounts a service account token"},
 		{"host network", "automountServiceAccountToken: false", "automountServiceAccountToken: false\n      hostNetwork: true", "shares a host namespace"},
+		{"another registry", "image: example/app:1@", "image: ghcr.io/example/app:1@", "is from ghcr.io, which no cache of the cluster fronts"},
 		{"service links", "enableServiceLinks: false", "enableServiceLinks: true", "variables for the namespace's services"},
 	} {
 		if !strings.Contains(good, c.from) {
@@ -98,5 +100,21 @@ func TestLint_aStatedReasonAllowsAWritableRootAndAToken(t *testing.T) {
 	m = strings.Replace(m, "  template:\n", "  template:\n    metadata:\n      annotations:\n        settled/writable-root: the client writes its lock file next to its binary\n        settled/service-account-token: reads its own pods\n", 1)
 	if b := run(t, m); len(b) != 0 {
 		t.Fatalf("breaches: %v", b)
+	}
+}
+
+func TestRegistry_asContainerdReadsAReference(t *testing.T) {
+	for ref, want := range map[string]string{
+		"postgres:18@sha256:00":                     "docker.io",
+		"sigp/lighthouse:v8@sha256:00":              "docker.io",
+		"docker.io/sigp/lighthouse:v8@sha256:00":    "docker.io",
+		"ghcr.io/org/app:1@sha256:00":               "ghcr.io",
+		"us-docker.pkg.dev/oplabs/images/op-node:1": "us-docker.pkg.dev",
+		"localhost/app:1":                           "localhost",
+		"registry.local:5000/app:1":                 "registry.local:5000",
+	} {
+		if got := registry(ref); got != want {
+			t.Errorf("registry(%q) = %q, want %q", ref, got, want)
+		}
 	}
 }

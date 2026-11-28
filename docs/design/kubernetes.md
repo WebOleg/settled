@@ -16,7 +16,12 @@ on local registries sets one up ([registry.sh](../../scripts/k8s/registry.sh)): 
 registry container on the cluster's Docker network only, with no port on this machine,
 keeping what it fetched in a volume that outlives the cluster. Each image is fetched
 from Docker Hub once, with its digest unchanged, and a cluster made again pulls it from
-the cache; if the cache does not answer, the node asks Docker Hub itself. Without it,
+the cache. As an organisation's clusters see only its internal registry, the node pulls
+Docker Hub's images from the cache only, never from Docker Hub itself, and nothing from
+any other registry: an image comes in through a cache or not at all, and a cache that
+is down fails the pull instead of letting the node fetch from the internet.
+`make check-k8s` refuses a manifest whose image comes from a registry no cache fronts.
+Without the cache,
 the L1's four images once took 38 minutes to pull into a new cluster, with nothing in
 the logs: Docker Hub was not limiting this address, the connection stalled.
 
@@ -64,6 +69,7 @@ for the service `geth`, and geth reads it as its own `--port`.
 | Each manifest holds to the rules above; each breach is named | `make check-k8s` ([cmd/k8s-lint](../../cmd/k8s-lint/main.go)), and its tests: one per rule |
 | The cluster runs the pinned node image and Kubernetes version | `make k8s-up` |
 | A cluster made again pulls the L1's images from the cache, which holds each of them | `make k8s-up`, then the cache's catalog |
+| With the cache stopped, the node cannot pull an image from Docker Hub; an image from another registry is refused at the node and by `make check-k8s` | the step that made the cache the only way in, and `cmd/k8s-lint`'s tests |
 | A privileged pod and a pod that may run as root are refused, in each namespace and in a new one with no label; a restricted pod is admitted | `make k8s-check` |
 | Two pods in one namespace cannot reach each other until a policy names both ends and the port; then they can, by name; a pod in another namespace still cannot | `make k8s-check` |
 | The L1 on the cluster passes the same `l1-check` as in compose, finalizes, includes a blob transaction, and every pod runs unprivileged | `make k8s-l1-check` |
@@ -75,4 +81,5 @@ for the service `geth`, and geth reads it as its own `--port`.
 | Limit | Why it is accepted here |
 |---|---|
 | One node. | The devnet's parts need no spreading across nodes to be shown; a production cluster has several, across zones, and the manifests do not assume one. |
+| Images are not scanned for vulnerabilities, and their signatures are not checked. | Most of the images the devnet runs (geth, Lighthouse, the OP Stack's) are not signed by their makers, so a check would refuse them; a scan is not built. |
 | Secrets come from `.devnet` files. | On the devnet the scripts that make them already exist; a production cluster takes them from a secret manager (External Secrets, Vault), so none is in git or in a manifest. |

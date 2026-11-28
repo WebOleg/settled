@@ -11,6 +11,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
+# shellcheck source=scripts/k8s/registry.sh
+. scripts/k8s/registry.sh
 k8s_tools
 
 built="$(mktemp)"
@@ -19,7 +21,7 @@ n=0
 while IFS= read -r k; do
   dir="$(dirname "$k")"
   "$K8S_BIN/kustomize" build "$dir" > "$built"
-  lint="$(go run ./cmd/k8s-lint < "$built")" || { printf '%s\n' "$lint" | sed "s#^#$dir: #"; exit 1; }
+  lint="$(go run ./cmd/k8s-lint -registries "$registry_upstreams" < "$built")" || { printf '%s\n' "$lint" | sed "s#^#$dir: #"; exit 1; }
   objects="$(printf '%s\n' "$lint" | sed -n 's/^k8s-lint: ok, \([0-9]*\) objects$/\1/p')"
   # Read from stdin: kubeconform skips a file whose name does not end in .yaml.
   if ! schema="$("$K8S_BIN/kubeconform" -strict -summary -output json -kubernetes-version "$K8S_VERSION" -schema-location "$K8S_SCHEMAS" < "$built")"; then

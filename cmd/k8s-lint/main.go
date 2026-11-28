@@ -4,13 +4,15 @@
 // from a policy that denies all traffic; every workload runs as the restricted standard
 // asks and more, with its image pinned by digest, a read-only root file system, no
 // service account token unless it says why, no variables for the namespace's services,
-// and resources requested and limited. It reads
+// resources requested and limited, and an image from a registry the cluster's caches
+// front (-registries; scripts/k8s/registry.sh), since the cluster pulls nothing else. It reads
 // the manifests on stdin and prints each breach; it fails if there is one.
 package main
 
 import (
 	"bufio"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -94,7 +96,15 @@ type container struct {
 	} `yaml:"resources"`
 }
 
+// registries are the registries the cluster's caches front, from -registries.
+var registries = map[string]bool{}
+
 func main() {
+	list := flag.String("registries", "docker.io", "the registries the cluster's caches front, comma-separated")
+	flag.Parse()
+	for _, r := range strings.Split(*list, ",") {
+		registries[strings.TrimSpace(r)] = true
+	}
 	objects, err := read(os.Stdin)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "k8s-lint: %v\n", err)
@@ -245,6 +255,9 @@ func workload(t podTemplate) []string {
 		if !strings.Contains(c.Image, "@sha256:") {
 			b = append(b, fmt.Sprintf("container %s: image %s is not pinned by digest", c.Name, c.Image))
 		}
+		if r := registry(c.Image); !registries[r] {
+			b = append(b, fmt.Sprintf("container %s: image %s is from %s, which no cache of the cluster fronts", c.Name, c.Image, r))
+		}
 		sc := c.SecurityContext
 		if sc.Privileged {
 			b = append(b, fmt.Sprintf("container %s is privileged", c.Name))
@@ -280,4 +293,15 @@ func has(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// registry is the registry an image reference names: its first part when that is a
+// host (it has a dot or a port, or is localhost), Docker Hub otherwise, as containerd
+// reads a reference.
+func registry(image string) string {
+	first, _, found := strings.Cut(image, "/")
+	if found && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return first
+	}
+	return "docker.io"
 }
