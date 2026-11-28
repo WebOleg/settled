@@ -3,7 +3,8 @@
 // checks that): every namespace enforces the restricted Pod Security Standard and starts
 // from a policy that denies all traffic; every workload runs as the restricted standard
 // asks and more, with its image pinned by digest, a read-only root file system, no
-// service account token unless it says why, and resources requested and limited. It reads
+// service account token unless it says why, no variables for the namespace's services,
+// and resources requested and limited. It reads
 // the manifests on stdin and prints each breach; it fails if there is one.
 package main
 
@@ -57,6 +58,7 @@ type podTemplate struct {
 
 type podSpec struct {
 	AutomountServiceAccountToken *bool `yaml:"automountServiceAccountToken"`
+	EnableServiceLinks           *bool `yaml:"enableServiceLinks"`
 	HostNetwork                  bool  `yaml:"hostNetwork"`
 	HostPID                      bool  `yaml:"hostPID"`
 	HostIPC                      bool  `yaml:"hostIPC"`
@@ -232,6 +234,12 @@ func workload(t podTemplate) []string {
 	}
 	if (s.AutomountServiceAccountToken == nil || *s.AutomountServiceAccountToken) && strings.TrimSpace(t.Metadata.Annotations[tokenReason]) == "" {
 		b = append(b, "the pod mounts a service account token and does not say why ("+tokenReason+")")
+	}
+	// Kubernetes sets NAME_PORT and the like for each service in the namespace, and a
+	// program may read them as its own settings: geth took GETH_PORT, made for the
+	// service geth, as its --port.
+	if s.EnableServiceLinks == nil || *s.EnableServiceLinks {
+		b = append(b, "the pod gets variables for the namespace's services (enableServiceLinks)")
 	}
 	for _, c := range append(append([]container{}, s.InitContainers...), s.Containers...) {
 		if !strings.Contains(c.Image, "@sha256:") {

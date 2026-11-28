@@ -23,6 +23,11 @@ fi
 # The node runs the image the file pins, and the API server the version it holds.
 node="$(docker inspect --format '{{.Config.Image}}' "$K8S_CLUSTER-control-plane")"
 [ "$node" = "$image" ] || { echo "k8s-up: the node runs $node, not $image; make k8s-down and make k8s-up"; exit 1; }
+# The node publishes the ports the file maps, and no other: a cluster made from an older
+# file has to be made again (make k8s-down), since kind cannot add a port to a node.
+want="$(sed -n 's/.*containerPort: \([0-9]*\), hostPort: \([0-9]*\), listenAddress: \([0-9.]*\).*/\1\/tcp -> \3:\2/p' infra/k8s/kind.yaml | sort)"
+have="$(docker port "$K8S_CLUSTER-control-plane" | grep -v '^6443/' | sort || true)"
+[ "$want" = "$have" ] || { echo "k8s-up: the node publishes"; echo "${have:-nothing}"; echo "want"; echo "$want"; echo "make k8s-down and make k8s-up, which deletes what the cluster holds"; exit 1; }
 server="$(kc version -o json | jq -r '.serverVersion.gitVersion')"
 [ "$server" = "v$K8S_VERSION" ] || { echo "k8s-up: the API server is $server, not v$K8S_VERSION"; exit 1; }
 "$K8S_BIN/kustomize" build infra/k8s/base | kc apply -f - >/dev/null

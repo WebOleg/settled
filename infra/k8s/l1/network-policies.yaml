@@ -1,0 +1,66 @@
+# The L1's connections, on top of the namespace's default deny (infra/k8s/base): the
+# beacon node to geth's engine API, the validator client to the beacon node's API, and
+# this machine to JSON-RPC and the beacon API. The kubelet's probes come from the pod's
+# own node, which network policies always allow.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: beacon-to-geth-engine
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8551}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: geth-engine-from-beacon
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: geth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 8551}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: validator-to-beacon
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: validator}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 4000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: beacon-from-validator-and-this-machine
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: validator}}}]
+      ports: [{protocol: TCP, port: 4000}]
+    # This machine, through the node port of beacon-host: its traffic arrives from the
+    # Docker network's gateway, outside the cluster. Pods are not let in this way.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 4000}]
+---
+# This machine's clients, through the node ports of geth-host: their traffic arrives
+# from the Docker network's gateway, outside the cluster, so it is let in from outside
+# the cluster only (every address but the pods', infra/k8s/kind.yaml), to JSON-RPC and
+# the websocket only. No pod reaches geth this way.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: geth-from-this-machine
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: geth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]

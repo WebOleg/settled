@@ -5,8 +5,9 @@
 # the first block after genesis.
 set -euo pipefail
 
-EL="http://127.0.0.1:8545"
-CL="http://127.0.0.1:4000"
+# L1_EL and L1_CL point it at another L1, such as the one on Kubernetes.
+EL="${L1_EL:-http://127.0.0.1:8545}"
+CL="${L1_CL:-http://127.0.0.1:4000}"
 EXPECTED_CHAIN_ID="0x301824" # 3151908
 
 rpc() {

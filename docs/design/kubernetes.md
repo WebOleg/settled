@@ -25,11 +25,27 @@ in CI, with nothing installed by hand. `kubectl` runs only with the devnet's con
 | No traffic by default | Each namespace has a network policy that denies all traffic in and out, and one that allows DNS to the cluster's DNS only ([network-policies.yaml](../../infra/k8s/base/network-policies.yaml)). A workload that needs a connection gets a policy naming both ends and the port. kind enforces network policies with kube-network-policies. |
 | One namespace per part | `settled-l1`, `settled-l2`, `settled-bridge`, `settled-obs`, as the compose projects are ([namespaces.yaml](../../infra/k8s/base/namespaces.yaml)). |
 
+## The L1
+
+The local L1 runs on the cluster as it runs in compose ([infra/k8s/l1](../../infra/k8s/l1/kustomization.yaml)),
+from the same pinned images and the same genesis settings
+([values.env](../../infra/devnet/l1/values.env), loaded as a ConfigMap):
+
+| Part | How |
+|---|---|
+| Genesis | A Job runs ethereum-genesis-generator once, in the cluster, into a volume of its own: the execution and consensus genesis, the JWT secret, the 64 validator keystores of the generator's public test mnemonic, then a mark that it is complete. The clients wait for the mark; run again, the Job finds it and changes nothing. |
+| geth, beacon node, validator client | StatefulSets, one replica each, each with its volume; geth initialises its database from the genesis before it starts. The validator client keeps its slashing protection database next to its keystores and is the only one that mounts the genesis volume writable. One replica only, ever: two clients with the same keys would sign twice. |
+| Unprivileged | Every container runs as user 10001, with a read-only root file system, every capability dropped and the runtime's seccomp profile; what a client writes goes to its volume or to `/tmp`, an empty volume. |
+| Connections | The beacon node reaches geth's engine API, the validator client the beacon node's API, and nothing else is open between pods. This machine reaches JSON-RPC and the beacon API through the node's published ports; that traffic arrives from the Docker network's gateway, outside the cluster, so a policy lets it in from outside the cluster only (every address but the pods', `10.244.0.0/16`, pinned in [kind.yaml](../../infra/k8s/kind.yaml)), to those ports only. The kubelet's probes come from the pod's own node, which network policies always allow. |
+| Ports | While the devnet moves onto the cluster, it publishes its services on the compose devnet's ports plus 30000 (`127.0.0.1:38545`, `38546`, `34000`), so both run at once and every check runs against either. |
+
 Workloads are held to more than the restricted standard asks, by
 [cmd/k8s-lint](../../cmd/k8s-lint/main.go) in `make check`: every image pinned by
 digest, a read-only root file system and no service account token unless the workload
 states why in an annotation (`settled/writable-root`, `settled/service-account-token`),
-CPU and memory requested and memory limited, no host path.
+CPU and memory requested and memory limited, no host path, and no variables for the
+namespace's services (`enableServiceLinks: false`): Kubernetes would set `GETH_PORT`
+for the service `geth`, and geth reads it as its own `--port`.
 
 ## Shown by
 
@@ -40,6 +56,9 @@ CPU and memory requested and memory limited, no host path.
 | The cluster runs the pinned node image and Kubernetes version | `make k8s-up` |
 | A privileged pod and a pod that may run as root are refused, in each namespace and in a new one with no label; a restricted pod is admitted | `make k8s-check` |
 | Two pods in one namespace cannot reach each other until a policy names both ends and the port; then they can, by name; a pod in another namespace still cannot | `make k8s-check` |
+| The L1 on the cluster passes the same `l1-check` as in compose, finalizes, includes a blob transaction, and every pod runs unprivileged | `make k8s-l1-check` |
+| Every L1 pod deleted, the chain goes on from its volumes, its genesis kept | `make k8s-l1-check` |
+| This machine reaches JSON-RPC and the beacon API; a pod in another namespace, let out on 8545 by its own policy, is refused by geth's | `make k8s-l1-check` |
 
 ## Known limits
 

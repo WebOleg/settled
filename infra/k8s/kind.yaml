@@ -4,13 +4,18 @@
 # every namespace by default (policies/admission.yaml), as the Kubernetes tutorial on
 # cluster-level Pod Security sets it up on kind; only kube-system and kind's storage
 # provisioner are exempt. @REPO@ is the repository's root, filled in by k8s-up.sh,
-# since kind mounts host folders by absolute path.
+# since kind mounts host folders by absolute path. The services this machine reaches
+# are published on 127.0.0.1 only, through node ports. While the devnet moves onto
+# Kubernetes they are the compose devnet's ports plus 30000, so both run at once.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: settled
 networking:
   apiServerAddress: 127.0.0.1
   apiServerPort: 16443
+  # The pods' addresses, named here because network policies that let this machine in
+  # (traffic from outside the cluster) leave them out.
+  podSubnet: 10.244.0.0/16
 nodes:
   - role: control-plane
     image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
@@ -26,6 +31,11 @@ nodes:
               mountPath: /etc/kubernetes/settled
               readOnly: true
               pathType: Directory
+    extraPortMappings:
+      # The L1: geth's JSON-RPC and websocket, the beacon node's API.
+      - {containerPort: 30545, hostPort: 38545, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 30546, hostPort: 38546, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 30400, hostPort: 34000, listenAddress: 127.0.0.1, protocol: TCP}
     extraMounts:
       - hostPath: "@REPO@/infra/k8s/policies"
         containerPath: /etc/kubernetes/settled

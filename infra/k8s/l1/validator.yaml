@@ -1,0 +1,73 @@
+# The L1's validator client, as in infra/devnet/l1/compose.yaml: Lighthouse, with the
+# genesis's 64 keystores. It keeps its slashing protection database next to them, in
+# the genesis volume, which it alone mounts writable. One replica only, ever: two
+# clients with the same keys would sign twice.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: validator
+spec:
+  serviceName: validator
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: validator}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: validator}
+    spec:
+      automountServiceAccountToken: false
+      # No variables for each service in the namespace: geth would read GETH_PORT, made
+      # for the service geth, as its own --port. Services are found by DNS.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: wait
+          image: sigp/lighthouse:v8.3.3@sha256:53f9063d98c3d3a2d290207873f019ea2298cfc02f8cd58d87c33b04aab856d1
+          command: [sh, -ec, 'until [ -f /genesis/.complete ]; do echo "waiting for the genesis"; sleep 3; done']
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+          volumeMounts: [{name: genesis, mountPath: /genesis, readOnly: true}]
+      containers:
+        - name: validator
+          image: sigp/lighthouse:v8.3.3@sha256:53f9063d98c3d3a2d290207873f019ea2298cfc02f8cd58d87c33b04aab856d1
+          command: [lighthouse]
+          args:
+            - vc
+            - --testnet-dir=/genesis/metadata
+            - --validators-dir=/genesis/keys/keys
+            - --secrets-dir=/genesis/keys/secrets
+            - --init-slashing-protection
+            - --beacon-nodes=http://beacon:4000
+            - --suggested-fee-recipient=0x000000000000000000000000000000000000dEaD
+            - --metrics
+            - --metrics-address=0.0.0.0
+            - --metrics-port=5064
+          env: [{name: HOME, value: /tmp}]
+          ports: [{name: metrics, containerPort: 5064}]
+          readinessProbe: {tcpSocket: {port: metrics}, periodSeconds: 5}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}
+          volumeMounts:
+            - {name: genesis, mountPath: /genesis}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: genesis, persistentVolumeClaim: {claimName: genesis}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: validator
+spec:
+  selector: {app.kubernetes.io/name: validator}
+  ports: [{name: metrics, port: 5064}]

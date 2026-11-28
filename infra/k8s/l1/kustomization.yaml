@@ -1,0 +1,17 @@
+# The local L1 on Kubernetes, the same as infra/devnet/l1/compose.yaml runs: its genesis
+# made once, in the cluster, by a Job (genesis.yaml); geth, the Lighthouse beacon node
+# and validator client as StatefulSets, each with its own volume; network policies that
+# open only the engine API to the beacon node and the beacon API to the validator. The
+# genesis settings come from infra/devnet/l1/values.env, which scripts/k8s/k8s-l1.sh
+# loads as the ConfigMap l1-genesis-values.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: settled-l1
+labels:
+  - pairs: {app.kubernetes.io/part-of: settled-l1}
+resources:
+  - genesis.yaml
+  - geth.yaml
+  - beacon.yaml
+  - validator.yaml
+  - network-policies.yaml

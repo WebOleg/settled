@@ -225,6 +225,15 @@ restricted Pod Security Standard enforced, all traffic denied but DNS. The check
 to break both and shows the cluster refuse. The devnet moves onto it part by part; what
 is in place is in [docs/design/kubernetes.md](docs/design/kubernetes.md).
 
+```sh
+make k8s-l1-up
+make k8s-l1-check
+```
+
+starts the local L1 on the cluster, its genesis made by a Job, and shows it pass the same
+`l1-check` as in compose, finalize, take a blob transaction and go on after every pod is
+deleted. While the devnet moves, the cluster publishes on the compose ports plus 30000.
+
 ## Checks
 
 ```sh

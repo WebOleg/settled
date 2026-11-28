@@ -46,6 +46,7 @@ metadata:
   labels: {settled/probe: k8s-check, settled/role: $role}
 spec:
   automountServiceAccountToken: false
+  enableServiceLinks: false
   securityContext: {$psc}
   containers:
     - name: probe

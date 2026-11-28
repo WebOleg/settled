@@ -1,0 +1,122 @@
+# The L1's execution client, as in infra/devnet/l1/compose.yaml. It starts once the
+# genesis is complete, initialises its database from it (again on a later start, which
+# changes nothing), and keeps its data in its own volume. The engine API is reached by
+# the beacon node only (network-policies.yaml); JSON-RPC is published to this machine
+# through the node (geth-host).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: geth
+spec:
+  serviceName: geth
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: geth}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: geth}
+    spec:
+      automountServiceAccountToken: false
+      # No variables for each service in the namespace: geth would read GETH_PORT, made
+      # for the service geth, as its own --port. Services are found by DNS.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: init
+          image: ethereum/client-go:v1.17.10@sha256:5015dcab74ec5c9ef6584ada930ea353264a1c4e72383f256802e3178e10918c
+          command: [sh, -ec]
+          args:
+            - |
+              until [ -f /genesis/.complete ]; do echo "waiting for the genesis"; sleep 3; done
+              exec geth init --datadir=/data --state.scheme=path /genesis/metadata/genesis.json
+          env: [{name: HOME, value: /tmp}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 4Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: genesis, mountPath: /genesis, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: geth
+          image: ethereum/client-go:v1.17.10@sha256:5015dcab74ec5c9ef6584ada930ea353264a1c4e72383f256802e3178e10918c
+          args:
+            - --datadir=/data
+            - --networkid=3151908
+            - --syncmode=full
+            - --state.scheme=path
+            - --nodiscover
+            - --maxpeers=0
+            - --ipcdisable
+            - --http
+            - --http.addr=0.0.0.0
+            - --http.port=8545
+            - --http.vhosts=*
+            - --http.api=eth,net,web3,txpool,debug
+            - --ws
+            - --ws.addr=0.0.0.0
+            - --ws.port=8546
+            - --ws.api=eth,net,web3
+            - --authrpc.addr=0.0.0.0
+            - --authrpc.port=8551
+            - --authrpc.vhosts=*
+            - --authrpc.jwtsecret=/genesis/jwt/jwtsecret
+            - --metrics
+            - --metrics.addr=0.0.0.0
+            - --metrics.port=6060
+          env: [{name: HOME, value: /tmp}]
+          ports:
+            - {name: http, containerPort: 8545}
+            - {name: ws, containerPort: 8546}
+            - {name: engine, containerPort: 8551}
+            - {name: metrics, containerPort: 6060}
+          readinessProbe: {tcpSocket: {port: http}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 6}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 4Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: genesis, mountPath: /genesis, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: genesis, persistentVolumeClaim: {claimName: genesis, readOnly: true}}
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: geth
+spec:
+  selector: {app.kubernetes.io/name: geth}
+  ports:
+    - {name: http, port: 8545}
+    - {name: ws, port: 8546}
+    - {name: engine, port: 8551}
+    - {name: metrics, port: 6060}
+---
+# JSON-RPC and websocket on this machine only: kind maps 127.0.0.1's ports to these
+# node ports (infra/k8s/kind.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: geth-host
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: geth}
+  ports:
+    - {name: http, port: 8545, nodePort: 30545}
+    - {name: ws, port: 8546, nodePort: 30546}

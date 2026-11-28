@@ -1,0 +1,84 @@
+# The L1's genesis, made once in the cluster by ethereum-genesis-generator, the image
+# scripts/devnet/l1-init.sh runs: the execution and consensus genesis and the JWT secret
+# in metadata/ and jwt/, the validator keystores of the generator's public test
+# mnemonic in keys/, then .complete. The clients wait for .complete. Run again, the Job
+# finds it and changes nothing; a half-made genesis is removed and made again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: genesis
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: genesis
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: genesis}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      # No variables for each service in the namespace: geth would read GETH_PORT, made
+      # for the service geth, as its own --port. Services are found by DNS.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: genesis
+          image: ethpandaops/ethereum-genesis-generator:6.2.9@sha256:90c046fbc50da48b0a642e48f00764da59275c889b34e338cbcea242f1d7f6fd
+          workingDir: /work
+          command: [bash, -ec]
+          args:
+            - |
+              if [ -f /data/.complete ]; then echo "genesis: made already"; exit 0; fi
+              rm -rf /data/metadata /data/jwt /data/parsed /data/keys
+              export GENESIS_TIMESTAMP="$(date +%s)"
+              /work/entrypoint.sh all > /tmp/genesis.log 2>&1 || { tail -40 /tmp/genesis.log; exit 1; }
+              echo "genesis: made, time $GENESIS_TIMESTAMP"
+          env: [{name: HOME, value: /tmp}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 2Gi}}
+          volumeMounts:
+            - {name: genesis, mountPath: /data}
+            - {name: values, mountPath: /config/values.env, subPath: values.env, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: keystores
+          image: ethpandaops/ethereum-genesis-generator:6.2.9@sha256:90c046fbc50da48b0a642e48f00764da59275c889b34e338cbcea242f1d7f6fd
+          command: [bash, -ec]
+          args:
+            - |
+              if [ -f /data/.complete ]; then exit 0; fi
+              . /config/values.env
+              . /defaults/defaults.env
+              eth2-val-tools keystores --insecure --source-mnemonic "$EL_AND_CL_MNEMONIC" \
+                --source-min 0 --source-max "$NUMBER_OF_VALIDATORS" --out-loc /data/keys > /tmp/keys.log 2>&1 \
+                || { tail -20 /tmp/keys.log; exit 1; }
+              touch /data/.complete
+              echo "keystores: $(ls /data/keys/keys | wc -l) made"
+          env: [{name: HOME, value: /tmp}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 2Gi}}
+          volumeMounts:
+            - {name: genesis, mountPath: /data}
+            - {name: values, mountPath: /config/values.env, subPath: values.env, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: genesis, persistentVolumeClaim: {claimName: genesis}}
+        - {name: values, configMap: {name: l1-genesis-values}}
+        - {name: tmp, emptyDir: {}}

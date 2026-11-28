@@ -32,6 +32,7 @@ spec:
   template:
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
@@ -78,6 +79,7 @@ func TestLint_eachBreachIsNamed(t *testing.T) {
 		{"no cpu request", "requests: {cpu: 10m, memory: 16Mi}", "requests: {memory: 16Mi}", "requests no cpu"},
 		{"a token", "automountServiceAccountToken: false", "automountServiceAccountToken: true", "mounts a service account token"},
 		{"host network", "automountServiceAccountToken: false", "automountServiceAccountToken: false\n      hostNetwork: true", "shares a host namespace"},
+		{"service links", "enableServiceLinks: false", "enableServiceLinks: true", "variables for the namespace's services"},
 	} {
 		if !strings.Contains(good, c.from) {
 			t.Fatalf("%s: the fixture has no %q", c.name, c.from)
