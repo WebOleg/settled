@@ -1,0 +1,15 @@
+# Closes the kind node to the internet at every start of the node, before containerd and
+# the kubelet start (infra/k8s/node/settled-egress.sh).
+[Unit]
+Description=Refuse what leaves the node for a public address
+DefaultDependencies=no
+After=local-fs.target
+Before=containerd.service kubelet.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/settled-egress
+
+[Install]
+WantedBy=multi-user.target

@@ -11,7 +11,10 @@ devnet's containers that need it.
 
 - `settled-egress` is a Docker network created with `--internal` on 10.250.0.0/24: a
   container on it has no route out of the machine, and no name outside the network
-  resolves.
+  resolves. Docker chooses an address itself (for a cluster node) only from the upper
+  half, 10.250.0.128/25; the proxy and every role have fixed addresses in the lower
+  half, so no container can be given a role's address by chance. A container already
+  at a role's address stops the start of the one that should have it.
 - The egress proxy is [cmd/egress-proxy](../../cmd/egress-proxy/main.go): Stripe's
   [Smokescreen](https://github.com/stripe/smokescreen) v1.0.1 as a library, run the way
   its README sets out for a client identity of one's own. It is the only container on
@@ -32,12 +35,20 @@ devnet's containers that need it.
   makes it again when its program or its configuration changes. The proxy runs with
   every capability dropped, a read-only root and no new privileges. `make check-vuln`
   scans its image with the images built here, and govulncheck its code with the module.
-- Every image the repository builds is built on `settled-builder`, BuildKit in a
-  container of its own on the closed network at the builder role's address
-  (`egress_build_image`; `make bridge-up` and `make obs-up` name it for their compose
-  builds). Each RUN step is given the proxy's address and has no other way out, so a
-  step that fetches Go modules or Python packages goes through the proxy as the role
-  `builder`. `make check-images` fails on an image built anywhere else.
+- Every image the repository builds is built on `settled-builder`: BuildKit's rootless
+  image in a container of its own on the closed network at the builder role's address,
+  started by `egress.sh`, which buildx reaches through `docker exec` (its remote
+  driver), with no port (`egress_build_image`; `make bridge-up` and `make obs-up` name it
+  for their compose builds). Each RUN step is given the proxy's address and has no other
+  way out, so a step that fetches Go modules or Python packages goes through the proxy
+  as the role `builder`. `make check-images` fails on an image built anywhere else.
+- The builder is not privileged: it runs as an unprivileged user (uid 1000) with no
+  effective capability, in a user namespace of its own, with NET_ADMIN and NET_RAW
+  dropped, so it cannot change its address; asked to, it was refused. Of the three
+  confinements BuildKit's documentation turns off for a rootless builder, only Docker's
+  default seccomp profile is off, since it refuses the user namespace the builder makes;
+  with AppArmor and the masked system paths kept as Docker sets them, it builds, as the
+  step that brought it in showed for each combination.
 
 | Role | Address | Container | Why it goes out |
 |---|---|---|---|
@@ -70,13 +81,13 @@ of its run by role and fails on any refused connection.
 | Each role reaches only its own hosts | the step that brought the proxy in: the cache was refused Trivy's database host, and Trivy an image on quay.io |
 | A client with no role is refused | the step that brought the proxy in, and `internal/egressrole`'s tests |
 | The cache pulls through the proxy | `make k8s-up`, then a pull on the node |
-| Every image built here is built behind the proxy | `make check-vuln` builds the images it scans there; the step that brought the builder in was refused a host off the builder's list; `make check-images` |
+| Every image built here is built behind the proxy | `make check-vuln` builds the images it scans there; a RUN step that asked for a host off the builder's list was refused; `make check-images` |
+| The builder cannot take another address | the step that made it rootless: changing or adding an address was refused |
 
 ## Known limits
 
 | Limit | Why it is accepted here |
 |---|---|
-| The cluster's node reaches the internet directly. | It pulls through the cache and nothing else, but its own network is not closed. |
-| The Docker engine's own pulls (a container's image, a builder's) are this machine's. | They come from the host, not from a container; the images they fetch are pinned by digest. |
-| The builder runs privileged. | That is how buildx runs BuildKit in a container. A privileged container could take another role's address, so the builder is trusted as far as the builds it runs: only the repository's own, from pinned base images and summed modules and packages. |
-| A client is known by its address, not by a key. | A container with the capability to change its address could take another role's. Trivy and the cache run with every capability dropped; the builder is the exception above. |
+| The Docker engine pulls the images it runs from the host. | Something must fetch the proxy's own image, so the engine's pulls cannot go through the proxy: they are the host's, the machine the devnet runs on, whose own egress is its administrator's. Every image is pinned by digest, and those whose makers sign them are checked against the makers' identities (`make check-vuln`). |
+| The builder runs without Docker's default seccomp profile. | That profile refuses the user namespace rootless BuildKit needs; the builder runs with no capability, as an unprivileged user, on the closed network, and only the repository's builds run on it. |
+| A client is known by its address, not by a key. | A container with NET_ADMIN could take another role's address; every client runs without it, and the builder was shown refused when it tried. |

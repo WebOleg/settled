@@ -27,8 +27,8 @@ registry_image="registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55
 
 registry_up() {
   local state addr
-  egress_up
-  egress_opts registry-cache
+  egress_up || return 1
+  egress_opts registry-cache || return 1
   addr="$(awk '$2 == "registry-cache" { print $1; exit }' "$egress_root/infra/egress/roles")"
   state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{(index .NetworkSettings.Networks \"$egress_network\").IPAddress}}" "$registry_name" 2>/dev/null || true)"
   if [ "$state" != "true $registry_image $addr" ]; then
@@ -38,12 +38,12 @@ registry_up() {
       -e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
       -e REGISTRY_STORAGE_DELETE_ENABLED=false \
       -v settled-registry-cache:/var/lib/registry \
-      "$registry_image" >/dev/null
+      "$registry_image" >/dev/null || return 1
   fi
   local node
   for node in $("$K8S_BIN/kind" get nodes --name "$K8S_CLUSTER"); do
     docker inspect -f '{{json .NetworkSettings.Networks}}' "$node" | jq -e --arg n "$egress_network" 'has($n)' >/dev/null \
-      || docker network connect "$egress_network" "$node"
+      || docker network connect "$egress_network" "$node" || return 1
     docker exec "$node" mkdir -p /etc/containerd/certs.d/docker.io /etc/containerd/certs.d/_default
     docker exec -i "$node" cp /dev/stdin /etc/containerd/certs.d/docker.io/hosts.toml <<TOML
 # Docker Hub's images from the cache only: the cache is the server, with no fallback.

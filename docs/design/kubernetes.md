@@ -21,7 +21,12 @@ from Docker Hub once, with its digest unchanged, and a cluster made again pulls 
 the cache. As an organisation's clusters see only its internal registry, the node pulls
 Docker Hub's images from the cache only, never from Docker Hub itself, and nothing from
 any other registry: an image comes in through a cache or not at all, and a cache that
-is down fails the pull instead of letting the node fetch from the internet.
+is down fails the pull instead of letting the node fetch from the internet. The node
+itself reaches nothing on the internet: at every start, before containerd and the
+kubelet, a systemd unit on it ([settled-egress.sh](../../infra/k8s/node/settled-egress.sh))
+refuses what leaves it, or passes through it from a pod, for an address outside the
+private and local ranges ([node-egress.sh](../../scripts/k8s/node-egress.sh) installs
+it at `make k8s-up`).
 `make check-k8s` refuses a manifest whose image comes from a registry no cache fronts.
 Without the cache,
 the L1's four images once took 38 minutes to pull into a new cluster, with nothing in
@@ -70,6 +75,7 @@ for the service `geth`, and geth reads it as its own `--port`.
 | Each manifest is valid for Kubernetes 1.37, strictly, against schemas pinned to a commit | `make check-k8s` (kubeconform) |
 | Each manifest holds to the rules above; each breach is named | `make check-k8s` ([cmd/k8s-lint](../../cmd/k8s-lint/main.go)), and its tests: one per rule |
 | The cluster runs the pinned node image and Kubernetes version | `make k8s-up` |
+| The node refuses the internet, still pulls through the cache, and stays closed after a restart | `make k8s-check`; the step that closed it restarted the node |
 | A cluster made again pulls the L1's images from the cache, which holds each of them | `make k8s-up`, then the cache's catalog |
 | With the cache stopped, the node cannot pull an image from Docker Hub; an image from another registry is refused at the node and by `make check-k8s` | the step that made the cache the only way in, and `cmd/k8s-lint`'s tests |
 | A privileged pod and a pod that may run as root are refused, in each namespace and in a new one with no label; a restricted pod is admitted | `make k8s-check` |
@@ -85,5 +91,4 @@ for the service `geth`, and geth reads it as its own `--port`.
 | One node. | The devnet's parts need no spreading across nodes to be shown; a production cluster has several, across zones, and the manifests do not assume one. |
 | Most images are trusted by their digest alone. | Their makers (geth, Lighthouse, PostgreSQL, Grafana, Prometheus, kind, Docker's official images) do not sign them with cosign. `make check-vuln` checks the signatures of Trivy, Foundry and distroless; the OP Stack's images are signed too, and checking them waits for the step that brings the L2 to the cluster. Every image is scanned for vulnerabilities ([ENGINEERING.md](../../ENGINEERING.md)). |
 | The node image carries known vulnerabilities. | kind v0.33.0, kind's newest release, pins `kindest/node:v1.37.0`, and no newer node image exists; each CRITICAL is accepted in [security/vuln-exceptions.json](../../security/vuln-exceptions.json) until a date, since the node runs only this machine's cluster. |
-| The node reaches the internet directly. | It pulls through the cache and nothing else, but its own network is not closed; the cache is behind the egress proxy ([egress.md](egress.md)). |
 | Secrets come from `.devnet` files. | On the devnet the scripts that make them already exist; a production cluster takes them from a secret manager (External Secrets, Vault), so none is in git or in a manifest. |

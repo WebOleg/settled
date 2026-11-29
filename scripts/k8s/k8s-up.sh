@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts the devnet's local Kubernetes cluster (infra/k8s/kind.yaml) if it is not there,
 # checks it runs the pinned node image and Kubernetes version, starts the cache it pulls
-# Docker Hub's images through (registry.sh), and applies what every namespace starts
-# with (infra/k8s/base). Run again, it changes nothing that is in place.
+# Docker Hub's images through (registry.sh), closes the node to the internet
+# (node-egress.sh), and applies what every namespace starts with (infra/k8s/base). Run again, it changes nothing that is in place.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -10,6 +10,8 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/k8s.sh
 # shellcheck source=scripts/k8s/registry.sh
 . scripts/k8s/registry.sh
+# shellcheck source=scripts/k8s/node-egress.sh
+. scripts/k8s/node-egress.sh
 k8s_tools
 
 image="$(sed -n 's/^ *image: *\(kindest\/node:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/kind.yaml)"
@@ -34,5 +36,6 @@ have="$(docker port "$K8S_CLUSTER-control-plane" | grep -v '^6443/' | sort || tr
 server="$(kc version -o json | jq -r '.serverVersion.gitVersion')"
 [ "$server" = "v$K8S_VERSION" ] || { echo "k8s-up: the API server is $server, not v$K8S_VERSION"; exit 1; }
 registry_up
+node_egress_close
 "$K8S_BIN/kustomize" build infra/k8s/base | kc apply -f - >/dev/null
 echo "k8s-up: ok, Kubernetes $server on $(kc get nodes --no-headers | wc -l | tr -d ' ') node; namespaces: $(kc get ns -l pod-security.kubernetes.io/enforce=restricted -o name | sed 's#namespace/##' | tr '\n' ' ')"

@@ -131,4 +131,13 @@ echo "network          settled-bridge: client to $name allowed by the policy nam
 if reach settled-l1 "$ip"; then fail "a client in settled-l1 reached the bridge's server"; fi
 if reach settled-l1 "$name"; then fail "a client in settled-l1 reached the bridge's server by name"; fi
 echo "network          settled-l1: client to the bridge's server still refused"
+# The node itself: nothing on the internet, the cache and the cluster yes
+# (infra/k8s/node/settled-egress.sh).
+node="$K8S_CLUSTER-control-plane"
+out="$(docker exec "$node" curl -sS -o /dev/null -m 8 -w '%{http_code}' https://example.com 2>&1 || true)"
+case "$out" in *000*|*"Connection refused"*|*"Couldn't connect"*) ;; *) fail "the node reached example.com: $out" ;; esac
+docker exec "$node" systemctl is-enabled settled-egress.service >/dev/null || fail "the node's egress rule is not enabled at boot"
+docker exec "$node" crictl pull docker.io/library/registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c >/dev/null \
+  || fail "the node could not pull through the cache"
+echo "node             refuses the internet (example.com), pulls through the cache"
 echo "k8s-check: ok"
