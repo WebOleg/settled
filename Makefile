@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-down obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge contracts-snapshot contracts-slither-record l1-up l1-down l1-logs l1-check l1-blob-check l2-keys l2-fund l2-deploy l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-down bridge-reset l2-logs l2-down l2-reset k8s-up k8s-check k8s-down k8s-l1-up k8s-l1-check k8s-l1-reset
+.PHONY: help up down status reset obs-up obs-check obs-down obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-down l1-logs l1-check l1-blob-check l2-keys l2-fund l2-deploy l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-down bridge-reset l2-logs l2-down l2-reset k8s-up k8s-check k8s-down k8s-l1-up k8s-l1-check k8s-l1-reset
 
 L1 := docker compose -f infra/devnet/l1/compose.yaml
 L2 := docker compose -f infra/devnet/l2/compose.yaml
@@ -53,7 +53,7 @@ reset: ## Stop everything and delete chain data, metrics, the ledger and the dep
 	@scripts/devnet/l2-deploy.sh --reset
 	@scripts/devnet/l1-init.sh --reset
 
-check: check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge ## Run every local check
+check: check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln ## Run every local check
 
 check-docs: ## Formatting and documentation rules on every tracked file
 	@scripts/check-docs.sh
@@ -90,6 +90,9 @@ check-go: ## gofmt, go vet and go test on every Go package; the ledger's tests a
 
 check-bridge: ## The deposit indexer and the withdrawal payer end to end on anvil: reorgs, crashes, two payers, a fee rise, suspense
 	@FOUNDRY_IMAGE=$(FOUNDRY_IMAGE) scripts/check-bridge.sh
+
+check-vuln: ## Known vulnerabilities in the Go module, its tools and every image; the makers' signatures where they sign
+	@scripts/check-vuln.sh
 
 l1-up: ## Start the local L1; creates its genesis on first run
 	@scripts/devnet/l1-init.sh

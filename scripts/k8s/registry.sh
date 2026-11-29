@@ -18,7 +18,7 @@ registry_name="settled-registry"
 # The registries the cluster may pull from, each through a cache of its own.
 registry_upstreams="docker.io"
 export registry_upstreams
-registry_image="registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e"
+registry_image="registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
 
 registry_up() {
   local state

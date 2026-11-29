@@ -1,0 +1,42 @@
+{
+  "kindest/node:v1.37.0": [
+    {
+      "id": "CVE-2026-111497",
+      "package": "libbrotli1",
+      "until": "2027-01-31",
+      "why": "The node image of kind v0.33.0, kind's newest release, which pins it by digest; no newer node image for Kubernetes 1.37 exists. It runs the devnet's local cluster only, never a production node, and nothing outside this machine reaches it. Reviewed again at kind's next release."
+    },
+    {
+      "id": "CVE-2026-13221",
+      "package": "perl-base",
+      "until": "2027-01-31",
+      "why": "The node image of kind v0.33.0, kind's newest release, which pins it by digest; no newer node image for Kubernetes 1.37 exists. It runs the devnet's local cluster only, never a production node, and nothing outside this machine reaches it. Reviewed again at kind's next release."
+    },
+    {
+      "id": "CVE-2026-42496",
+      "package": "perl-base",
+      "until": "2027-01-31",
+      "why": "The node image of kind v0.33.0, kind's newest release, which pins it by digest; no newer node image for Kubernetes 1.37 exists. It runs the devnet's local cluster only, never a production node, and nothing outside this machine reaches it. Reviewed again at kind's next release."
+    },
+    {
+      "id": "CVE-2026-8376",
+      "package": "perl-base",
+      "until": "2027-01-31",
+      "why": "The node image of kind v0.33.0, kind's newest release, which pins it by digest; no newer node image for Kubernetes 1.37 exists. It runs the devnet's local cluster only, never a production node, and nothing outside this machine reaches it. Reviewed again at kind's next release."
+    },
+    {
+      "id": "CVE-2026-33186",
+      "package": "google.golang.org/grpc",
+      "until": "2027-01-31",
+      "why": "In containerd-fuse-overlayfs-grpc of the node image of kind v0.33.0, kind's newest release; govulncheck finds the vulnerable gRPC server code in the binary. The node runs the devnet's local cluster only, its containerd socket is not reachable from outside the node, and no newer node image for Kubernetes 1.37 exists. Reviewed again at kind's next release."
+    }
+  ],
+  "postgres:18.7-alpine": [
+    {
+      "id": "CVE-2025-68121",
+      "package": "stdlib",
+      "until": "2027-02-28",
+      "why": "In gosu, built with Go 1.24.6, which runs once at start to drop from root to the postgres user. The flaw is in TLS session resumption of crypto/tls; gosu makes no TLS connection, and govulncheck finds none of the vulnerable code in the binary. Docker Hub has no newer build of postgres:18.7-alpine."
+    }
+  ]
+}

@@ -81,5 +81,6 @@ for the service `geth`, and geth reads it as its own `--port`.
 | Limit | Why it is accepted here |
 |---|---|
 | One node. | The devnet's parts need no spreading across nodes to be shown; a production cluster has several, across zones, and the manifests do not assume one. |
-| Images are not scanned for vulnerabilities, and their signatures are not checked. | Most of the images the devnet runs (geth, Lighthouse, the OP Stack's) are not signed by their makers, so a check would refuse them; a scan is not built. |
+| Most images are trusted by their digest alone. | Their makers (geth, Lighthouse, PostgreSQL, Grafana, Prometheus, kind, Docker's official images) do not sign them with cosign. `make check-vuln` checks the signatures of Trivy, Foundry and distroless; the OP Stack's images are signed too, and checking them waits for the step that brings the L2 to the cluster. Every image is scanned for vulnerabilities ([ENGINEERING.md](../../ENGINEERING.md)). |
+| The node image carries known vulnerabilities. | kind v0.33.0, kind's newest release, pins `kindest/node:v1.37.0`, and no newer node image exists; each CRITICAL is accepted in [security/vuln-exceptions.json](../../security/vuln-exceptions.json) until a date, since the node runs only this machine's cluster. |
 | Secrets come from `.devnet` files. | On the devnet the scripts that make them already exist; a production cluster takes them from a secret manager (External Secrets, Vault), so none is in git or in a manifest. |

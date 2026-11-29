@@ -55,6 +55,16 @@ exist.
 - Key files are created readable by their owner only (mode 600, in a directory with
   mode 700) and are never overwritten. A key file that others can read is refused, not
   fixed silently.
+- A known vulnerability that has a fix does not stay. `make check-vuln` fails on one in
+  the Go module or in the tools it builds, on a CRITICAL or HIGH in an image built
+  here, and on a CRITICAL in any image pinned by digest. One that no image fixes yet is
+  accepted only in [security/vuln-exceptions.json](security/vuln-exceptions.json), for
+  that image and tag, with the reason and a date at most 180 days ahead; an exception
+  that has expired or that no finding needs fails too. CI runs it again every day
+  ([.github/workflows/vuln.yml](.github/workflows/vuln.yml)).
+- An image whose maker signs it is checked against that maker's identity in the
+  Sigstore transparency log: Trivy's and Foundry's release workflows on the image's tag,
+  and distroless' Google account. Trivy runs only after its own signature is checked.
 
 ## Local checks
 
@@ -73,9 +83,10 @@ targets.
 | `check-go` | [scripts/check-go.sh](scripts/check-go.sh): one Go release, gofmt, go vet, go test | a Go release that is not the one go.mod names, in the go running the check, in CI or in the build stage of an image built here; an unformatted file, a vet finding or a failing test; the ledger's tests run against a throwaway PostgreSQL in the pinned image ([scripts/lib/postgres.sh](scripts/lib/postgres.sh)) |
 | `check-contracts` | [scripts/contracts/check.sh](scripts/contracts/check.sh), forge in the pinned Foundry image | an unformatted contract, a compiler warning, a source file that built no artifact, a failing test, unit test gas that differs from `contracts/.gas-snapshot`, a symbolic test Halmos does not prove, a forge lint finding, or a Slither finding not reviewed in `contracts/slither.db.json` |
 | `check-bridge` | [scripts/check-bridge.sh](scripts/check-bridge.sh): [cmd/bridge-e2e](cmd/bridge-e2e/main.go), [cmd/suspense](cmd/suspense/main.go) and [cmd/payer-e2e](cmd/payer-e2e/main.go) against anvil from the Foundry image and a throwaway PostgreSQL | a deposit credited before its block is final, a deposit a reorganisation removed still held or credited, a transaction that came back in another block credited twice, a payment without the ledger not in suspense or resolved without a second operator, a withdrawal paid twice or not at all after a failed send, a reorganisation, two payers at once or a fee rise, a nonce used twice or skipped, a transaction left open, a transaction signed that the ledger does not hold or that passes the signer's velocity limit, a transaction of the payer's without the signer's record, a rotated key the payer does not follow or that leaves the old one its role, books that disagree with the journal or with the vault on chain |
+| `check-vuln` | [scripts/check-vuln.sh](scripts/check-vuln.sh): govulncheck, cosign, Trivy | a known vulnerability with a fix in the Go module or in the tools of `tools/go.mod`; an image whose maker signs it without that maker's signature; a CRITICAL or HIGH with a fix in an image built here; a CRITICAL with a fix in a pinned image that [security/vuln-exceptions.json](security/vuln-exceptions.json) does not accept; an exception that has expired, runs more than 180 days or is no longer needed |
 
 The checks run with gitleaks 8.30.1, shellcheck 0.11.0, Go 1.26.11, PostgreSQL 18.7, Foundry v1.10.1, Halmos 0.3.3 and Slither 0.11.6,
-kustomize v5.8.2 and kubeconform v0.8.0 (pinned in [tools/go.mod](tools/go.mod)), locally and in CI. CI installs shellcheck and gitleaks with
+kustomize v5.8.2, kubeconform v0.8.0, govulncheck v1.9.0 and cosign v3.1.3 (pinned in [tools/go.mod](tools/go.mod)), and Trivy 0.76.2 (its image pinned by digest), locally and in CI. CI installs shellcheck and gitleaks with
 [scripts/ci/install-tools.sh](scripts/ci/install-tools.sh), which checks each release
 archive against its sha256 first, and pins every GitHub action by commit SHA. A tool is
 upgraded in both places in one commit.
