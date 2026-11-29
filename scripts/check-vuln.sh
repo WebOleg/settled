@@ -173,6 +173,10 @@ while IFS= read -r f; do
   tag="settled-check-vuln-$d:latest"
   docker build -q -f "$f" -t "$tag" . >/dev/null 2>"$work/build.err" || { finding "could not build $f:"; tail -5 "$work/build.err"; continue; }
   docker save -o "$work/in/$d.tar" "$tag"
+  # docker save writes the archive readable by its owner only. Trivy runs as root with
+  # every capability dropped, so it may not read a file another user owns (in CI the
+  # runner's user does) unless others may: the archive holds no secret.
+  chmod 0644 "$work/in/$d.tar"
   if retry "Trivy on $d" "$work/r.json" trivy image --cache-dir /cache --skip-db-update --scanners vuln --format json --quiet --input "/in/$d.tar"; then
     n="$(jq -r '[.Results[]?.Vulnerabilities[]? | select((.Severity == "CRITICAL" or .Severity == "HIGH") and (.FixedVersion // "") != "") | .VulnerabilityID + .PkgName] | unique | length' "$work/r.json")"
     printf '%-58s CRITICAL or HIGH with a fix %s\n' "$d (built here)" "$n"
