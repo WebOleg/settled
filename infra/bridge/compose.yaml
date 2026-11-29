@@ -51,6 +51,11 @@ services:
     build:
       context: ../..
       dockerfile: infra/images/deposit-indexer/Dockerfile
+      # Built on the builder behind the egress proxy (make bridge-up, obs-up): each RUN
+      # step goes out only through it.
+      args:
+        HTTPS_PROXY: http://10.250.0.2:4750
+        HTTP_PROXY: http://10.250.0.2:4750
     restart: unless-stopped
     depends_on:
       postgres:
@@ -77,6 +82,11 @@ services:
     build:
       context: ../..
       dockerfile: infra/images/withdrawal-payer/Dockerfile
+      # Built on the builder behind the egress proxy (make bridge-up, obs-up): each RUN
+      # step goes out only through it.
+      args:
+        HTTPS_PROXY: http://10.250.0.2:4750
+        HTTP_PROXY: http://10.250.0.2:4750
     restart: unless-stopped
     depends_on:
       postgres:
@@ -110,6 +120,11 @@ services:
     build:
       context: ../..
       dockerfile: infra/images/kms-dev/Dockerfile
+      # Built on the builder behind the egress proxy (make bridge-up, obs-up): each RUN
+      # step goes out only through it.
+      args:
+        HTTPS_PROXY: http://10.250.0.2:4750
+        HTTP_PROXY: http://10.250.0.2:4750
     restart: unless-stopped
     secrets:
       - kms_admin
@@ -137,6 +152,11 @@ services:
     build:
       context: ../..
       dockerfile: infra/images/withdrawal-signer/Dockerfile
+      # Built on the builder behind the egress proxy (make bridge-up, obs-up): each RUN
+      # step goes out only through it.
+      args:
+        HTTPS_PROXY: http://10.250.0.2:4750
+        HTTP_PROXY: http://10.250.0.2:4750
     restart: unless-stopped
     depends_on:
       postgres:

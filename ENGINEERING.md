@@ -65,12 +65,13 @@ exist.
 - An image whose maker signs it is checked against that maker's identity in the
   Sigstore transparency log: Trivy's and Foundry's release workflows on the image's tag,
   and distroless' Google account. Trivy runs only after its own signature is checked.
-- A container that must reach the internet (Trivy, the cluster's registry cache) sits
-  on a Docker network with no way out and goes through the egress proxy, which knows
-  it by its role, lets the role through only to the hosts
-  [infra/egress/acl.yaml](infra/egress/acl.yaml) lists for it, refuses a client with no
-  role and logs every connection ([docs/design/egress.md](docs/design/egress.md)). A
-  host is added to a list in a commit, with its reason.
+- A container that must reach the internet (Trivy, the cluster's registry cache, the
+  builder of every image built here) sits on a Docker network with no way out and goes
+  through the egress proxy, which knows it by its role, lets the role through only to
+  the hosts [infra/egress/acl.yaml](infra/egress/acl.yaml) lists for it, refuses a
+  client with no role and logs every connection
+  ([docs/design/egress.md](docs/design/egress.md)). A host is added to a list in a
+  commit, with its reason.
 
 ## Local checks
 
@@ -82,7 +83,7 @@ targets.
 | Target | Tool | Fails on |
 |---|---|---|
 | `check-docs` | [scripts/check-docs.sh](scripts/check-docs.sh) | CRLF line endings, a missing final newline, trailing spaces outside Markdown, an em dash in Markdown, a relative link to a file that does not exist |
-| `check-images` | [scripts/check-images.sh](scripts/check-images.sh) | a container image in a compose file, a script, the Makefile or a Dockerfile `FROM` that is not pinned by digest; an image built from the repository whose Dockerfile or `.dockerignore` leaves out a package its command is built from |
+| `check-images` | [scripts/check-images.sh](scripts/check-images.sh) | a container image in a compose file, a script, the Makefile or a Dockerfile `FROM` that is not pinned by digest; an image built from the repository whose Dockerfile or `.dockerignore` leaves out a package its command is built from; an image built off the builder behind the egress proxy |
 | `check-k8s` | [scripts/check-k8s.sh](scripts/check-k8s.sh): kustomize, kubeconform, [cmd/k8s-lint](cmd/k8s-lint/main.go) | a kustomization under `infra/k8s` that does not build, an object not valid for the cluster's Kubernetes version (strict, schemas pinned to a commit), a namespace without restricted Pod Security or a default-deny network policy, a workload with an image not pinned by digest, root, privilege escalation, a capability kept, a writable root or a service account token without a stated reason, variables for the namespace's services, an image from a registry no cache of the cluster fronts, or no CPU and memory request and memory limit |
 | `check-shell` | shellcheck | any finding in a tracked shell script |
 | `check-secrets` | gitleaks | a secret anywhere in the git history; findings are printed redacted |

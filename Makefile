@@ -190,7 +190,9 @@ vault-reset: ## Forget the vault deployment and keep its keys, for a new L2
 bridge-up: ## Start the ledger's PostgreSQL and kms-dev, migrate the ledger, give the payer its key in kms-dev, start the indexer, signer and payer; needs l2-up
 	@scripts/bridge/bridge-init.sh
 	@go run ./cmd/signer-tls
-	@$(BRIDGE) up -d --quiet-pull --build --wait postgres kms-dev
+	@scripts/egress-builder.sh
+	@$(BRIDGE) build --builder settled-builder kms-dev
+	@$(BRIDGE) up -d --quiet-pull --wait postgres kms-dev
 	@go run ./cmd/ledger-migrate -db 'postgres://admin@127.0.0.1:15432/ledger?sslmode=disable' \
 		-db-password-file .devnet/bridge/postgres-admin.txt \
 		-login indexer:deposit_indexer:.devnet/bridge/indexer.txt -login auditor:ledger_reader:.devnet/bridge/auditor.txt \
@@ -198,7 +200,8 @@ bridge-up: ## Start the ledger's PostgreSQL and kms-dev, migrate the ledger, giv
 		-login payer:withdrawal_payer:.devnet/bridge/payer.txt -login requester:withdrawal_requester:.devnet/bridge/requester.txt \
 		-login signer:withdrawal_signer:.devnet/bridge/signer.txt
 	@FOUNDRY_IMAGE=$(FOUNDRY_IMAGE) scripts/contracts/vault-payer.sh
-	@$(BRIDGE) up -d --quiet-pull --build --remove-orphans deposit-indexer withdrawal-signer withdrawal-payer
+	@$(BRIDGE) build --builder settled-builder deposit-indexer withdrawal-signer withdrawal-payer
+	@$(BRIDGE) up -d --quiet-pull --remove-orphans deposit-indexer withdrawal-signer withdrawal-payer
 	@echo "bridge-up: ok"
 
 bridge-check: ## Reconcile the ledger with the chain, read independently: every final deposit posted, to the wei
@@ -249,7 +252,9 @@ obs-up: ## Start Prometheus, Alertmanager, Grafana and the vault exporter; needs
 	@scripts/observability/obs-init.sh
 	@docker run --rm --entrypoint promtool -v "$(CURDIR)/infra/observability:/c:ro" $(PROM_IMAGE) check config /c/prometheus.yml
 	@docker run --rm --entrypoint amtool -v "$(CURDIR)/infra/observability:/c:ro" $(AM_IMAGE) check-config /c/alertmanager.yml
-	@$(OBS) up -d --quiet-pull --remove-orphans --build
+	@scripts/egress-builder.sh
+	@$(OBS) build --builder settled-builder vault-exporter
+	@$(OBS) up -d --quiet-pull --remove-orphans
 	@# Their configs are single files mounted at creation; a file replaced on disk is a new
 	@# file the old container does not see, so both are recreated to read the current ones.
 	@$(OBS) up -d --quiet-pull --no-deps --force-recreate prometheus alertmanager

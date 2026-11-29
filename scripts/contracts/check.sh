@@ -3,14 +3,17 @@
 # warnings, an artifact for every source file (forge in a broken image once exited 0 and
 # built nothing), forge lint on src/ with no finding, the tests, the gas of the unit
 # tests against .gas-snapshot; then the symbolic tests with Halmos and the static
-# analysis with Slither, each in its own image (infra/images), built here when the image
-# for the current Dockerfile and requirements is missing. Runs as the calling user, with
+# analysis with Slither, each in its own image (infra/images), built here behind the
+# egress proxy when the image for the current Dockerfile and requirements is missing. Runs as the calling user, with
 # HOME on .cache/foundry, so files in the repository stay owned by that user and solc is
 # downloaded once.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
+# Images are built behind the egress proxy (egress_build_image).
+# shellcheck source=scripts/lib/egress.sh
+. scripts/lib/egress.sh
 : "${FOUNDRY_IMAGE:?FOUNDRY_IMAGE is not set; run through make}"
 mkdir -p .cache/foundry
 
@@ -61,7 +64,7 @@ fi
 halmos_tag="settled-halmos:$(cat infra/images/halmos/Dockerfile infra/images/halmos/requirements.txt | shasum -a 256 | cut -c1-12)"
 if ! docker image inspect "$halmos_tag" >/dev/null 2>&1; then
   echo "halmos image     building $halmos_tag"
-  docker build -q --platform linux/amd64 -t "$halmos_tag" infra/images/halmos >/dev/null || fail "could not build the Halmos image"
+  egress_build_image --platform linux/amd64 -t "$halmos_tag" infra/images/halmos >/dev/null || fail "could not build the Halmos image"
 fi
 mkdir -p .cache/halmos
 out="$(docker run --rm --platform linux/amd64 -u "$(id -u):$(id -g)" -e HOME=/cache -v "$root/.cache/halmos:/cache" \

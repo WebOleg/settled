@@ -3,7 +3,8 @@
 # compose file, every image a tracked script or the Makefile names in a variable
 # (IMG=, *_image=, *_IMAGE :=), and every FROM of a tracked Dockerfile. A tag can be
 # moved to other content; a digest cannot. Also fails on an image built from this
-# repository that leaves out a package its command is built from.
+# repository that leaves out a package its command is built from, and on an image built
+# anywhere but on the builder behind the egress proxy.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -45,8 +46,19 @@ while IFS= read -r f; do
   done < <(go list -deps "./$cmd" | sed -n "s#^$module/##p")
 done < <(git ls-files '*Dockerfile')
 
-if [ "$bad" -gt 0 ] || [ "$missing" -gt 0 ]; then
-  echo "check-images: $bad image(s) not pinned by digest, $missing package(s) missing from an image's build"
+# Every image the repository builds is built on the builder behind the egress proxy
+# (scripts/lib/egress.sh): no docker build, and no compose build or up --build, but
+# there. egress.sh itself builds the proxy's image, which has no step that reaches the
+# network; this file names the commands it looks for.
+offbuilder=0
+while IFS= read -r hit; do
+  echo "$hit: builds an image off the builder behind the egress proxy"
+  offbuilder=$((offbuilder + 1))
+done < <(git grep -nE '(^|[^a-z_])docker (buildx )?build |\$\((BRIDGE|OBS|L1|L2)\) (build|up\b.*--build)|docker compose .*(build|--build)' -- '*.sh' 'Makefile' \
+  | grep -vE '^scripts/(lib/egress|check-images)\.sh:' | grep -v -- '--builder settled-builder' || true)
+
+if [ "$bad" -gt 0 ] || [ "$missing" -gt 0 ] || [ "$offbuilder" -gt 0 ]; then
+  echo "check-images: $bad image(s) not pinned by digest, $missing package(s) missing from an image's build, $offbuilder build(s) off the builder"
   exit 1
 fi
 echo "check-images: ok"

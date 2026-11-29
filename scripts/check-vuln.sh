@@ -202,7 +202,7 @@ while IFS= read -r f; do
   grep -qE '^RUN .*go build ' "$f" || continue
   d="$(basename "$(dirname "$f")")"
   tag="settled-check-vuln-$d:latest"
-  docker build -q -f "$f" -t "$tag" . >/dev/null 2>"$work/build.err" || { finding "could not build $f:"; tail -5 "$work/build.err"; continue; }
+  egress_build_image -f "$f" -t "$tag" . >/dev/null 2>"$work/build.err" || { finding "could not build $f:"; tail -5 "$work/build.err"; continue; }
   built "$d" "$tag"
   docker image rm -f "$tag" >/dev/null 2>&1 || true
 done < <(git ls-files '*Dockerfile')

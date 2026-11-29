@@ -22,6 +22,23 @@ services:
       - us-docker.pkg.dev
       - ghcr.io
       - pkg-containers.githubusercontent.com
+  # The builder of every image built here (scripts/lib/egress.sh): the base images from
+  # their registries, Go modules and Python packages.
+  - name: builder
+    project: settled
+    action: enforce
+    allowed_domains:
+      - registry-1.docker.io
+      - auth.docker.io
+      - production.cloudfront.docker.com
+      - production.cloudflare.docker.com
+      - gcr.io
+      - ghcr.io
+      - pkg-containers.githubusercontent.com
+      - proxy.golang.org
+      - storage.googleapis.com
+      - pypi.org
+      - files.pythonhosted.org
   # The cluster's pull-through cache (scripts/k8s/registry.sh): Docker Hub only.
   - name: registry-cache
     project: settled

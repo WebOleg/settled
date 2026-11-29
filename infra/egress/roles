@@ -2,5 +2,6 @@
 # (10.250.0.0/24), and its role in acl.yaml; the proxy is 10.250.0.2. An address not
 # here has no role and is refused. A client cannot send from another address: it runs
 # with every capability dropped (internal/egressrole).
+10.250.0.10 builder
 10.250.0.11 trivy
 10.250.0.12 registry-cache

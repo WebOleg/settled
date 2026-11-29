@@ -32,9 +32,16 @@ devnet's containers that need it.
   makes it again when its program or its configuration changes. The proxy runs with
   every capability dropped, a read-only root and no new privileges. `make check-vuln`
   scans its image with the images built here, and govulncheck its code with the module.
+- Every image the repository builds is built on `settled-builder`, BuildKit in a
+  container of its own on the closed network at the builder role's address
+  (`egress_build_image`; `make bridge-up` and `make obs-up` name it for their compose
+  builds). Each RUN step is given the proxy's address and has no other way out, so a
+  step that fetches Go modules or Python packages goes through the proxy as the role
+  `builder`. `make check-images` fails on an image built anywhere else.
 
 | Role | Address | Container | Why it goes out |
 |---|---|---|---|
+| `builder` | 10.250.0.10 | BuildKit, the builder of every image built here | base images, Go modules and Python packages, for every step of a build |
 | `trivy` | 10.250.0.11 | Trivy (`make check-vuln`) | its vulnerability database, and each image it scans, from the image's registry |
 | `registry-cache` | 10.250.0.12 | `settled-registry`, the cluster's pull-through cache | Docker Hub's images for the cluster ([kubernetes.md](kubernetes.md)) |
 
@@ -42,7 +49,8 @@ devnet's containers that need it.
 
 The proxy first ran in `report` mode, which lets every connection through and logs
 the host: Trivy downloaded its database and scanned images from Docker Hub, gcr.io,
-ghcr.io and us-docker.pkg.dev through it, and a cache fetched an image from Docker Hub.
+ghcr.io and us-docker.pkg.dev through it, a cache fetched an image from Docker Hub, and
+the builder built every image the repository builds.
 The hosts each one reached are its list, with Docker Hub's second blob CDN
 (`production.cloudflare.docker.com`) added, which Docker names for allowlists. Without
 the proxy, Trivy on the network could not resolve its database's host.
@@ -62,10 +70,13 @@ of its run by role and fails on any refused connection.
 | Each role reaches only its own hosts | the step that brought the proxy in: the cache was refused Trivy's database host, and Trivy an image on quay.io |
 | A client with no role is refused | the step that brought the proxy in, and `internal/egressrole`'s tests |
 | The cache pulls through the proxy | `make k8s-up`, then a pull on the node |
+| Every image built here is built behind the proxy | `make check-vuln` builds the images it scans there; the step that brought the builder in was refused a host off the builder's list; `make check-images` |
 
 ## Known limits
 
 | Limit | Why it is accepted here |
 |---|---|
-| Image builds and the cluster's node reach the internet directly. | Only Trivy and the registry cache are behind the proxy. |
-| A client is known by its address, not by a key. | A container that held the capability to change its address could take another role's; the clients run with every capability dropped, and nothing else is started on the network. |
+| The cluster's node reaches the internet directly. | It pulls through the cache and nothing else, but its own network is not closed. |
+| The Docker engine's own pulls (a container's image, a builder's) are this machine's. | They come from the host, not from a container; the images they fetch are pinned by digest. |
+| The builder runs privileged. | That is how buildx runs BuildKit in a container. A privileged container could take another role's address, so the builder is trusted as far as the builds it runs: only the repository's own, from pinned base images and summed modules and packages. |
+| A client is known by its address, not by a key. | A container with the capability to change its address could take another role's. Trivy and the cache run with every capability dropped; the builder is the exception above. |

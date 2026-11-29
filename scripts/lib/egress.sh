@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by the scripts whose containers go out to the internet: Trivy
-# (scripts/check-vuln.sh) and the cluster's registry cache (scripts/k8s/registry.sh).
+# (scripts/check-vuln.sh), the cluster's registry cache (scripts/k8s/registry.sh) and
+# the builder of every image built here (egress_build_image).
 # Such a container sits on settled-egress, a Docker network with no way out (--internal,
 # 10.250.0.0/24), at the address of its role (infra/egress/roles), and reaches the
 # internet only through the egress proxy at 10.250.0.2, the one container on both that
@@ -17,6 +18,9 @@ egress_ip="10.250.0.2"
 egress_proxy="http://$egress_ip:4750"
 egress_root="$(git rev-parse --show-toplevel)"
 export egress_network egress_proxy
+# BuildKit, in a container of its own on settled-egress at the builder role's address.
+egress_builder="settled-builder"
+buildkit_image="docker.io/moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c"
 
 # egress_tag: the proxy's image tag, from everything it is built from and this
 # machine's platform.
@@ -88,6 +92,39 @@ egress_opts() {
   EGRESS_OPTS=(--network "$egress_network" --ip "$addr"
     -e "HTTPS_PROXY=$egress_proxy" -e "HTTP_PROXY=$egress_proxy"
     -e "https_proxy=$egress_proxy" -e "http_proxy=$egress_proxy")
+}
+
+# egress_builder_up: the builder, made again when its image changes, at the builder
+# role's address. buildx starts it with the proxy in its environment for the base
+# images it pulls; egress_build_image passes the proxy to each RUN step.
+egress_builder_up() {
+  local c addr ip
+  egress_up
+  c="buildx_buildkit_${egress_builder}0"
+  addr="$(awk '$2 == "builder" { print $1; exit }' "$egress_root/infra/egress/roles")"
+  if [ "$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null || true)" != "$buildkit_image" ]; then
+    docker buildx rm -f "$egress_builder" >/dev/null 2>&1 || true
+    docker buildx create --name "$egress_builder" --driver docker-container \
+      --driver-opt "image=$buildkit_image" --driver-opt "network=$egress_network" \
+      --driver-opt "env.HTTPS_PROXY=$egress_proxy" --driver-opt "env.HTTP_PROXY=$egress_proxy" \
+      --driver-opt "env.https_proxy=$egress_proxy" --driver-opt "env.http_proxy=$egress_proxy" >/dev/null
+  fi
+  docker buildx inspect --bootstrap "$egress_builder" >/dev/null
+  ip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$egress_network\").IPAddress}}" "$c" 2>/dev/null || true)"
+  if [ "$ip" != "$addr" ]; then
+    docker network disconnect "$egress_network" "$c" >/dev/null 2>&1 || true
+    docker network connect --ip "$addr" "$egress_network" "$c"
+  fi
+}
+
+# egress_build_image <docker buildx build arguments...>: builds an image on the builder
+# and loads it into Docker. Every RUN step goes out only through the proxy, as the role
+# builder; an image built elsewhere could not reach the proxy's address.
+egress_build_image() {
+  egress_builder_up
+  docker buildx build --builder "$egress_builder" --load -q \
+    --build-arg "HTTPS_PROXY=$egress_proxy" --build-arg "HTTP_PROXY=$egress_proxy" \
+    --build-arg "https_proxy=$egress_proxy" --build-arg "http_proxy=$egress_proxy" "$@"
 }
 
 # egress_report <since>: the proxy's decisions since a time (RFC 3339), one line each:
