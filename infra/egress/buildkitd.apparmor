@@ -1,0 +1,44 @@
+# settled-buildkitd: the builder's AppArmor profile, for a host whose Docker uses
+# AppArmor (scripts/lib/egress.sh; CI loads it before make check). It is Docker's own
+# default profile, docker-default, with two things allowed: the user namespace rootless
+# BuildKit makes (on Ubuntu 24.04, kernel.apparmor_restrict_unprivileged_userns=1
+# refuses it to a process with no profile that allows it, so turning AppArmor off for
+# the builder does not work either), and the mounts it makes inside that namespace,
+# which docker-default denies. Everything else docker-default denies stays denied:
+# writing to /proc and /sys, sysrq, kcore, the kernel's security file system.
+# Load: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor
+abi <abi/4.0>,
+include <tunables/global>
+
+profile settled-buildkitd flags=(attach_disconnected,mediate_deleted) {
+  include <abstractions/base>
+
+  network,
+  capability,
+  file,
+  userns,
+  mount,
+  umount,
+  pivot_root,
+
+  signal (receive) peer=unconfined,
+  signal (send,receive) peer=settled-buildkitd,
+
+  deny @{PROC}/* w,
+  deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+
+  ptrace (trace,read,tracedby,readby) peer=settled-buildkitd,
+}

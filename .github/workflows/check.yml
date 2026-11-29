@@ -42,6 +42,11 @@ jobs:
           scripts/ci/install-tools.sh "$RUNNER_TEMP/bin"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Load the builder's AppArmor profile
+        # Docker on this runner uses AppArmor; the builder runs under its own profile
+        # (docs/design/egress.md).
+        run: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor
+
       - name: make check
         run: make check
         env:

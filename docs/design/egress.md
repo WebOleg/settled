@@ -47,8 +47,17 @@ devnet's containers that need it.
   dropped, so it cannot change its address; asked to, it was refused. Of the three
   confinements BuildKit's documentation turns off for a rootless builder, only Docker's
   default seccomp profile is off, since it refuses the user namespace the builder makes;
-  with AppArmor and the masked system paths kept as Docker sets them, it builds, as the
-  step that brought it in showed for each combination.
+  the masked system paths stay as Docker sets them.
+- Where Docker uses AppArmor (CI's Ubuntu 24.04; not Docker Desktop on a Mac), the
+  builder runs under a profile of its own,
+  [infra/egress/buildkitd.apparmor](../../infra/egress/buildkitd.apparmor): Docker's
+  default profile with the builder's user namespace and the mounts it makes inside it
+  allowed, everything else that profile denies still denied. CI loads it before its
+  checks. Tried on CI's runner with a RUN step: under Docker's default profile the
+  builder does not start (the mount is denied); with AppArmor off it does not start
+  either, since the kernel then refuses the user namespace
+  (`kernel.apparmor_restrict_unprivileged_userns=1`); under this profile it starts and
+  builds, with no effective capability.
 
 | Role | Address | Container | Why it goes out |
 |---|---|---|---|
@@ -90,4 +99,5 @@ of its run by role and fails on any refused connection.
 |---|---|
 | The Docker engine pulls the images it runs from the host. | Something must fetch the proxy's own image, so the engine's pulls cannot go through the proxy: they are the host's, the machine the devnet runs on, whose own egress is its administrator's. Every image is pinned by digest, and those whose makers sign them are checked against the makers' identities (`make check-vuln`). |
 | The builder runs without Docker's default seccomp profile. | That profile refuses the user namespace rootless BuildKit needs; the builder runs with no capability, as an unprivileged user, on the closed network, and only the repository's builds run on it. |
+| Where Docker uses AppArmor, the builder's profile allows mounts. | Rootless BuildKit mounts inside its own user namespace; the profile allows that and the namespace, and keeps every other denial of Docker's default profile. A host whose Docker uses AppArmor loads it once (`sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor`); `egress.sh` says so if it is missing. |
 | A client is known by its address, not by a key. | A container with NET_ADMIN could take another role's address; every client runs without it, and the builder was shown refused when it tried. |

@@ -122,17 +122,23 @@ egress_opts() {
     -e "https_proxy=$egress_proxy" -e "http_proxy=$egress_proxy")
 }
 
-# egress_builder_up: the builder, made again when its image or address changes. It runs
-# as an unprivileged user (uid 1000) with no effective capability, in a user namespace
-# of its own with no process sandbox, and with NET_ADMIN and NET_RAW dropped: it cannot
-# change its address to take another role's. Docker's default seccomp profile refuses
-# the user namespace rootless BuildKit makes, so that profile alone is off; AppArmor and
-# the masked system paths stay as Docker sets them. buildx reaches it through docker
-# exec (the remote driver), with no port; the proxy is in its environment for the base
-# images it pulls, and egress_build_image passes it to each RUN step.
+# egress_builder_up: the builder, made again when its image, address or AppArmor profile
+# changes. It runs as an unprivileged user (uid 1000) with no effective capability, in a
+# user namespace of its own with no process sandbox, and with NET_ADMIN and NET_RAW
+# dropped: it cannot change its address to take another role's. Docker's default
+# seccomp profile refuses the user namespace rootless BuildKit makes, so it is off.
+# Where Docker uses AppArmor, the builder runs under infra/egress/buildkitd.apparmor
+# (Docker's default profile with that user namespace and its mounts allowed), which must
+# be loaded first; the masked system paths stay as Docker sets them. buildx reaches it
+# through docker exec (the remote driver), with no port; the proxy is in its environment
+# for the base images it pulls, and egress_build_image passes it to each RUN step.
 egress_builder_up() {
-  local addr state holder n
+  local addr state holder n apparmor="" profile=()
   egress_up || return 1
+  if docker info -f '{{json .SecurityOptions}}' | grep -q '"name=apparmor"'; then
+    apparmor="settled-buildkitd"
+    profile=(--security-opt "apparmor=$apparmor")
+  fi
   addr="$(awk '$2 == "builder" { print $1; exit }' "$egress_root/infra/egress/roles")"
   [ -n "$addr" ] || { echo "egress: no address for role builder in infra/egress/roles" >&2; return 1; }
   # A builder of another driver (the privileged one buildx made) goes first: its
@@ -141,22 +147,26 @@ egress_builder_up() {
     && [ "$(docker buildx inspect "$egress_builder" | awk '$1 == "Driver:" { print $2; exit }')" != remote ]; then
     docker buildx rm -f "$egress_builder" >/dev/null || { echo "egress: could not remove the builder $egress_builder" >&2; return 1; }
   fi
-  state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{with index .NetworkSettings.Networks \"$egress_network\"}}{{.IPAddress}}{{end}}" "$egress_buildkitd" 2>/dev/null || true)"
-  if [ "$state" != "true $buildkit_image $addr" ]; then
+  state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{with index .NetworkSettings.Networks \"$egress_network\"}}{{.IPAddress}}{{end}} {{.AppArmorProfile}}" "$egress_buildkitd" 2>/dev/null || true)"
+  if [ "$state" != "true $buildkit_image $addr $apparmor" ]; then
     docker rm -f "$egress_buildkitd" >/dev/null 2>&1 || true
     # Any other container at the builder's address would take its role: it stops here.
     holder="$(docker network inspect -f "{{range \$id, \$c := .Containers}}{{if eq \$c.IPv4Address \"$addr/24\"}}{{\$c.Name}}{{end}}{{end}}" "$egress_network")" || return 1
     [ -z "$holder" ] || { echo "egress: $holder holds the builder's address $addr on $egress_network" >&2; return 1; }
     docker run -d --name "$egress_buildkitd" --restart unless-stopped --network "$egress_network" --ip "$addr" \
-      --security-opt seccomp=unconfined --cap-drop NET_ADMIN --cap-drop NET_RAW \
+      --security-opt seccomp=unconfined "${profile[@]}" --cap-drop NET_ADMIN --cap-drop NET_RAW \
       -e "HTTPS_PROXY=$egress_proxy" -e "HTTP_PROXY=$egress_proxy" -e "https_proxy=$egress_proxy" -e "http_proxy=$egress_proxy" \
-      "$buildkit_image" --oci-worker-no-process-sandbox >/dev/null || { echo "egress: the builder did not start" >&2; return 1; }
+      "$buildkit_image" --oci-worker-no-process-sandbox >/dev/null || {
+      echo "egress: the builder did not start" >&2
+      [ -z "$apparmor" ] || echo "egress: its AppArmor profile is loaded with: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor" >&2
+      return 1
+    }
   fi
   n=0
   until docker exec "$egress_buildkitd" buildctl debug workers >/dev/null 2>&1; do
     sleep 2
     n=$((n + 2))
-    if [ "$n" -ge 90 ]; then
+    if [ "$n" -ge 90 ] || [ "$(docker inspect -f '{{.State.Running}}' "$egress_buildkitd" 2>/dev/null)" != true ]; then
       echo "egress: the builder did not answer:" >&2
       docker logs "$egress_buildkitd" 2>&1 | tail -5 >&2
       return 1

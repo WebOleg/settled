@@ -33,5 +33,10 @@ jobs:
             go.sum
             tools/go.sum
 
+      - name: Load the builder's AppArmor profile
+        # Docker on this runner uses AppArmor; the builder runs under its own profile
+        # (docs/design/egress.md).
+        run: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor
+
       - name: make check-vuln
         run: make check-vuln
