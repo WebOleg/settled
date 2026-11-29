@@ -2,8 +2,9 @@
 # The hosts each role on settled-egress may reach through the proxy; any other host, and
 # any client with no role, is refused and logged. Each list is what the role was seen to
 # reach with the proxy in report mode (docs/design/egress.md), plus Docker Hub's second
-# blob CDN, which Docker names for allowlists. A host is added here, in a commit, with
-# its reason.
+# blob CDN, which Docker names for allowlists, and the S3 bucket Docker Hub sends a
+# client in the cloud to for blobs instead of a CDN, seen refused in CI. A host is added
+# here, in a commit, with its reason.
 version: v1
 services:
   # Trivy (make check-vuln): its databases, and each image it scans, from the image's
@@ -17,6 +18,7 @@ services:
       - auth.docker.io
       - production.cloudfront.docker.com
       - production.cloudflare.docker.com
+      - docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
       - gcr.io
       - mirror.gcr.io
       - us-docker.pkg.dev
@@ -32,6 +34,7 @@ services:
       - auth.docker.io
       - production.cloudfront.docker.com
       - production.cloudflare.docker.com
+      - docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
       - gcr.io
       - ghcr.io
       - pkg-containers.githubusercontent.com
@@ -48,6 +51,7 @@ services:
       - auth.docker.io
       - production.cloudfront.docker.com
       - production.cloudflare.docker.com
+      - docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
 default:
   name: no-role
   project: settled

@@ -74,6 +74,13 @@ the builder built every image the repository builds.
 The hosts each one reached are its list, with Docker Hub's second blob CDN
 (`production.cloudflare.docker.com`) added, which Docker names for allowlists. Without
 the proxy, Trivy on the network could not resolve its database's host.
+In CI, Docker Hub sent the builder for a blob not to a CDN but to its S3 bucket in AWS
+us-east-1 (`docker-images-prod.s3.dualstack.us-east-1.amazonaws.com`, a signed URL),
+which it does for clients in the cloud; the proxy refused it and the build failed. That
+bucket's host, and only it, is on the list of each role that pulls from Docker Hub. A
+wildcard such as `*.amazonaws.com` would let a role reach any bucket in AWS; should
+Docker Hub send a client to another region's bucket, the proxy refuses it by name and
+it is added the same way.
 
 ## The record
 
