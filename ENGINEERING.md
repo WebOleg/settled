@@ -65,6 +65,12 @@ exist.
 - An image whose maker signs it is checked against that maker's identity in the
   Sigstore transparency log: Trivy's and Foundry's release workflows on the image's tag,
   and distroless' Google account. Trivy runs only after its own signature is checked.
+- A container that must reach the internet (Trivy, the cluster's registry cache) sits
+  on a Docker network with no way out and goes through the egress proxy, which knows
+  it by its role, lets the role through only to the hosts
+  [infra/egress/acl.yaml](infra/egress/acl.yaml) lists for it, refuses a client with no
+  role and logs every connection ([docs/design/egress.md](docs/design/egress.md)). A
+  host is added to a list in a commit, with its reason.
 
 ## Local checks
 

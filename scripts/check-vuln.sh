@@ -8,7 +8,11 @@
 #   tools/go.mod, against the Sigstore transparency log. Trivy's own image is one of
 #   them, so Trivy runs only after its release workflow is shown to have signed it.
 # - Trivy, in its image pinned by digest, with no Docker socket, a read-only root and no
-#   capabilities; it pulls each image from its registry itself.
+#   capabilities; it pulls each image from its registry itself, on a network with no way
+#   out but the egress proxy (scripts/lib/egress.sh), as the role trivy, which may reach
+#   only the hosts infra/egress/acl.yaml lists for it. Every connection the proxy refused
+#   during the run is a finding. The proxy's own image, built here, is scanned with the
+#   images built here.
 #   - An image built here from a Go command, which the devnet deploys: fails on any
 #     CRITICAL or HIGH that has a fix.
 #   - Every image pinned by digest: fails on any CRITICAL that has a fix, unless
@@ -23,6 +27,8 @@ cd "$(git rev-parse --show-toplevel)"
 export GOTOOLCHAIN=local
 # shellcheck source=scripts/lib/tools.sh
 . scripts/lib/tools.sh
+# shellcheck source=scripts/lib/egress.sh
+. scripts/lib/egress.sh
 
 trivy_image="docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 trivy_dbs="mirror.gcr.io/aquasec/trivy-db:2 ghcr.io/aquasecurity/trivy-db:2"
@@ -106,11 +112,14 @@ while read -r name identity issuer; do
 done <<<"$signers"
 echo "signatures       $signed pinned images signed by their makers' identity, checked against the transparency log"
 [ "$trivy_signed" = 1 ] || { echo "check-vuln: Trivy's image is not shown signed by its release workflow; it is not run"; exit 1; }
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+egress_up
+egress_opts trivy
 
 retry "pulling Trivy" /dev/null docker pull -q "$trivy_image" || exit 1
 trivy() {
   docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
-    -e TRIVY_SKIP_VERSION_CHECK=true -e TRIVY_DISABLE_TELEMETRY=true \
+    "${EGRESS_OPTS[@]}" -e TRIVY_SKIP_VERSION_CHECK=true -e TRIVY_DISABLE_TELEMETRY=true \
     -v settled-trivy-cache:/cache -v "$work/in:/in:ro" "$trivy_image" "$@"
 }
 mkdir -p "$work/in"
@@ -122,7 +131,7 @@ for repo in $trivy_dbs; do
   fi
 done
 [ -n "$db" ] || exit 1
-echo "trivy            $(full "$trivy_image" | sed 's/@sha256:.*//'), database $(trivy version --cache-dir /cache --format json 2>/dev/null | jq -r '.VulnerabilityDB.UpdatedAt // "?"' | cut -c1-16) from $db"
+echo "trivy            $(full "$trivy_image" | sed 's/@sha256:.*//'), out through the egress proxy only, as role trivy, database $(trivy version --cache-dir /cache --format json 2>/dev/null | jq -r '.VulnerabilityDB.UpdatedAt // "?"' | cut -c1-16) from $db"
 
 [ -f "$exceptions" ] || { echo "check-vuln: $exceptions is missing"; exit 1; }
 jq -e 'type == "object" and all(.[]; type == "array" and all(.[]; (.id | type) == "string" and (.package | type) == "string"
@@ -166,12 +175,11 @@ while IFS= read -r name; do
   grep -qF -- "$name@sha256:" <<<"$pins" || finding "$exceptions names $name, which is not pinned any more"
 done < <(jq -r 'keys[]' "$exceptions")
 
-# Images built here from a Go command: CRITICAL or HIGH with a fix fails.
-while IFS= read -r f; do
-  grep -qE '^RUN .*go build ' "$f" || continue
-  d="$(basename "$(dirname "$f")")"
-  tag="settled-check-vuln-$d:latest"
-  docker build -q -f "$f" -t "$tag" . >/dev/null 2>"$work/build.err" || { finding "could not build $f:"; tail -5 "$work/build.err"; continue; }
+# Images built here: CRITICAL or HIGH with a fix fails. Each image built from a Go
+# command, and the egress proxy's.
+# built <name> <image>: scans an image already in Docker.
+built() {
+  local d="$1" tag="$2" n
   docker save -o "$work/in/$d.tar" "$tag"
   # docker save writes the archive readable by its owner only. Trivy runs as root with
   # every capability dropped, so it may not read a file another user owns (in CI the
@@ -189,8 +197,26 @@ while IFS= read -r f; do
     bad=$((bad + 1))
   fi
   rm -f "$work/in/$d.tar"
+}
+while IFS= read -r f; do
+  grep -qE '^RUN .*go build ' "$f" || continue
+  d="$(basename "$(dirname "$f")")"
+  tag="settled-check-vuln-$d:latest"
+  docker build -q -f "$f" -t "$tag" . >/dev/null 2>"$work/build.err" || { finding "could not build $f:"; tail -5 "$work/build.err"; continue; }
+  built "$d" "$tag"
   docker image rm -f "$tag" >/dev/null 2>&1 || true
 done < <(git ls-files '*Dockerfile')
+built egress-proxy "$(egress_tag)"
+
+# Every connection the proxy decided during the run, by role.
+report="$(egress_report "$since")"
+allowed="$(grep -c $'\tallowed$' <<<"$report" || true)"
+refused="$(grep -v $'\tallowed$' <<<"$report" | grep -c . || true)"
+echo "egress           $allowed connections allowed ($(grep $'\tallowed$' <<<"$report" | cut -f1 | sort | uniq -c | awk '{printf "%s%s %s", sep, $2, $1; sep=", "}')); $refused refused"
+if [ "$refused" != 0 ]; then
+  finding "the egress proxy refused connections infra/egress/acl.yaml does not allow:"
+  grep -v $'\tallowed$' <<<"$report" | grep . | sort | uniq -c | sed 's/^ */  /'
+fi
 
 if [ "$bad" -gt 0 ]; then
   echo "check-vuln: $bad finding(s)"

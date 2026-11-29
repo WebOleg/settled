@@ -1,0 +1,37 @@
+---
+# The hosts each role on settled-egress may reach through the proxy; any other host, and
+# any client with no role, is refused and logged. Each list is what the role was seen to
+# reach with the proxy in report mode (docs/design/egress.md), plus Docker Hub's second
+# blob CDN, which Docker names for allowlists. A host is added here, in a commit, with
+# its reason.
+version: v1
+services:
+  # Trivy (make check-vuln): its databases, and each image it scans, from the image's
+  # registry.
+  - name: trivy
+    project: settled
+    action: enforce
+    allowed_domains:
+      - registry-1.docker.io
+      - index.docker.io
+      - auth.docker.io
+      - production.cloudfront.docker.com
+      - production.cloudflare.docker.com
+      - gcr.io
+      - mirror.gcr.io
+      - us-docker.pkg.dev
+      - ghcr.io
+      - pkg-containers.githubusercontent.com
+  # The cluster's pull-through cache (scripts/k8s/registry.sh): Docker Hub only.
+  - name: registry-cache
+    project: settled
+    action: enforce
+    allowed_domains:
+      - registry-1.docker.io
+      - auth.docker.io
+      - production.cloudfront.docker.com
+      - production.cloudflare.docker.com
+default:
+  name: no-role
+  project: settled
+  action: enforce

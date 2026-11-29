@@ -12,7 +12,12 @@
 # instead of letting the node fetch from the internet. cmd/k8s-lint refuses a manifest
 # with an image from a registry no cache fronts (registry_upstreams). The registry
 # runs with every capability dropped, a read-only root file system and no new
-# privileges.
+# privileges, on the settled-egress network as the role registry-cache: it reaches
+# Docker Hub only through the egress proxy (scripts/lib/egress.sh), and the cluster's
+# nodes reach it on that network.
+
+# shellcheck source=scripts/lib/egress.sh
+. "$K8S_ROOT/scripts/lib/egress.sh"
 
 registry_name="settled-registry"
 # The registries the cluster may pull from, each through a cache of its own.
@@ -21,11 +26,14 @@ export registry_upstreams
 registry_image="registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
 
 registry_up() {
-  local state
-  state="$(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$registry_name" 2>/dev/null || true)"
-  if [ "$state" != "true $registry_image" ]; then
+  local state addr
+  egress_up
+  egress_opts registry-cache
+  addr="$(awk '$2 == "registry-cache" { print $1; exit }' "$egress_root/infra/egress/roles")"
+  state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{(index .NetworkSettings.Networks \"$egress_network\").IPAddress}}" "$registry_name" 2>/dev/null || true)"
+  if [ "$state" != "true $registry_image $addr" ]; then
     docker rm -f "$registry_name" >/dev/null 2>&1 || true
-    docker run -d --name "$registry_name" --restart unless-stopped --network kind \
+    docker run -d --name "$registry_name" --restart unless-stopped "${EGRESS_OPTS[@]}" \
       --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
       -e REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io \
       -e REGISTRY_STORAGE_DELETE_ENABLED=false \
@@ -34,6 +42,8 @@ registry_up() {
   fi
   local node
   for node in $("$K8S_BIN/kind" get nodes --name "$K8S_CLUSTER"); do
+    docker inspect -f '{{json .NetworkSettings.Networks}}' "$node" | jq -e --arg n "$egress_network" 'has($n)' >/dev/null \
+      || docker network connect "$egress_network" "$node"
     docker exec "$node" mkdir -p /etc/containerd/certs.d/docker.io /etc/containerd/certs.d/_default
     docker exec -i "$node" cp /dev/stdin /etc/containerd/certs.d/docker.io/hosts.toml <<TOML
 # Docker Hub's images from the cache only: the cache is the server, with no fallback.

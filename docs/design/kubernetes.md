@@ -13,8 +13,10 @@ was released with. The API server listens on 127.0.0.1 only.
 
 The node pulls Docker Hub's images through a pull-through cache, as kind's documentation
 on local registries sets one up ([registry.sh](../../scripts/k8s/registry.sh)): a
-registry container on the cluster's Docker network only, with no port on this machine,
-keeping what it fetched in a volume that outlives the cluster. Each image is fetched
+registry container with no port on this machine, keeping what it fetched in a volume
+that outlives the cluster. It sits on a Docker network with no way out, which the node
+joins to reach it, and reaches Docker Hub only through the egress proxy
+([egress.md](egress.md)). Each image is fetched
 from Docker Hub once, with its digest unchanged, and a cluster made again pulls it from
 the cache. As an organisation's clusters see only its internal registry, the node pulls
 Docker Hub's images from the cache only, never from Docker Hub itself, and nothing from
@@ -83,4 +85,5 @@ for the service `geth`, and geth reads it as its own `--port`.
 | One node. | The devnet's parts need no spreading across nodes to be shown; a production cluster has several, across zones, and the manifests do not assume one. |
 | Most images are trusted by their digest alone. | Their makers (geth, Lighthouse, PostgreSQL, Grafana, Prometheus, kind, Docker's official images) do not sign them with cosign. `make check-vuln` checks the signatures of Trivy, Foundry and distroless; the OP Stack's images are signed too, and checking them waits for the step that brings the L2 to the cluster. Every image is scanned for vulnerabilities ([ENGINEERING.md](../../ENGINEERING.md)). |
 | The node image carries known vulnerabilities. | kind v0.33.0, kind's newest release, pins `kindest/node:v1.37.0`, and no newer node image exists; each CRITICAL is accepted in [security/vuln-exceptions.json](../../security/vuln-exceptions.json) until a date, since the node runs only this machine's cluster. |
+| The node reaches the internet directly. | It pulls through the cache and nothing else, but its own network is not closed; the cache is behind the egress proxy ([egress.md](egress.md)). |
 | Secrets come from `.devnet` files. | On the devnet the scripts that make them already exist; a production cluster takes them from a secret manager (External Secrets, Vault), so none is in git or in a manifest. |

@@ -1,0 +1,7 @@
+# Smokescreen's configuration for the devnet's egress proxy (cmd/egress-proxy,
+# scripts/lib/egress.sh). A client is named by its address (roles); one with no role is
+# refused.
+ip: "0.0.0.0"
+port: 4750
+acl_file: "/config/acl.yaml"
+allow_missing_role: false
