@@ -1,0 +1,18 @@
+# The devnet L2 on Kubernetes, the same as infra/devnet/l2/compose.yaml runs: its
+# contracts deployed to the cluster's L1 once by a Job (deploy.yaml) into a volume of
+# its own; the sequencer (op-reth and op-node), the verifier (a second pair that derives
+# the chain from the L1), the batcher and the proposer as StatefulSets of one replica;
+# network policies that open only what each needs. scripts/k8s/k8s-l2.sh makes the
+# ConfigMaps and Secrets they read, from .devnet and from the cluster's L1.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: settled-l2
+labels:
+  - pairs: {app.kubernetes.io/part-of: settled-l2}
+resources:
+  - deploy.yaml
+  - sequencer.yaml
+  - verifier.yaml
+  - batcher.yaml
+  - proposer.yaml
+  - network-policies.yaml

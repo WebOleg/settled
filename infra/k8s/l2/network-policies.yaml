@@ -1,0 +1,154 @@
+# The L2's connections, on top of the namespace's default deny (infra/k8s/base), each
+# naming both ends and the port: within the L2 as compose's network allowed them, out to
+# the L1's geth (JSON-RPC) and beacon node (its API), whose side lets the same pods in
+# (infra/k8s/l1/network-policies.yaml), and in from this machine to JSON-RPC and
+# op-node's API through the node ports. The kubelet's probes come from the pod's own
+# node, which network policies always allow.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: l2-deploy-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: l2-deploy}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-node-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 8551}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 4000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-node-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 9545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-reth-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 8551}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-batcher-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-reth-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-reth-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 8551}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-node-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 8551}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 4000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-node-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-proposer}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 9545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-proposer-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-proposer}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]

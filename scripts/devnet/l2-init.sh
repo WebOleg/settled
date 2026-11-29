@@ -60,28 +60,11 @@ for d in "$seq" "$ver"; do
   chmod 700 "$d"
 done
 
-# op-node needs the L1 chain config: the `config` object of the L1 genesis, not the whole
-# file. op-node decodes it strictly, and the genesis generator still writes fields that
-# go-ethereum has removed (for example terminalTotalDifficultyPassed). Only the fields of
-# go-ethereum's ChainConfig at commit 3dee18e7108c, the version op-node v1.21.0 is built
-# on, are kept; anything dropped is printed. Rewritten on every run so it always matches
-# the running L1. Recheck this list when op-node is upgraded. Both op-nodes read it.
+# op-node needs the L1 chain config, rewritten on every run so it always matches the
+# running L1 (l1-chain-config.sh says which fields it keeps). Both op-nodes read it.
 l1_genesis="$root/.devnet/l1/genesis/metadata/genesis.json"
 [ -f "$l1_genesis" ] || { echo "l2-init: no L1 genesis; run make l1-up first"; exit 1; }
-known='["chainId","homesteadBlock","daoForkBlock","daoForkSupport","eip150Block","eip155Block",
-  "eip158Block","byzantiumBlock","constantinopleBlock","petersburgBlock","istanbulBlock",
-  "muirGlacierBlock","berlinBlock","londonBlock","arrowGlacierBlock","grayGlacierBlock",
-  "mergeNetsplitBlock","shanghaiTime","cancunTime","pragueTime","osakaTime","bpo1Time",
-  "bpo2Time","bpo3Time","bpo4Time","bpo5Time","amsterdamTime","bogotaTime","ubtTime",
-  "terminalTotalDifficulty","depositContractAddress","enableUBTAtGenesis","ethash","clique",
-  "blobSchedule"]'
-jq -e '.config' "$l1_genesis" >/dev/null || { echo "l2-init: $l1_genesis has no config object"; exit 1; }
-dropped="$(jq -r --argjson known "$known" '.config | keys - $known | join(" ")' "$l1_genesis")"
-jq --argjson known "$known" '.config | with_entries(select(.key as $k | $known | index($k)))' \
-  "$l1_genesis" > "$seq/l1-chain-config.json"
-if [ -n "$dropped" ]; then
-  echo "l2-init: L1 chain config for op-node; dropped fields op-node does not know: $dropped"
-fi
+"$root/scripts/devnet/l1-chain-config.sh" "$l1_genesis" > "$seq/l1-chain-config.json"
 
 # One engine API secret per pair: a secret shared across pairs would let one node's
 # credentials drive the other engine.

@@ -7,6 +7,13 @@
 #   must carry a signature by that maker's identity, checked by cosign, pinned in
 #   tools/go.mod, against the Sigstore transparency log. Trivy's own image is one of
 #   them, so Trivy runs only after its release workflow is shown to have signed it.
+# - The OP Stack's images (us-docker.pkg.dev/oplabs-tools-artifacts/images/op-*) carry
+#   a signed SLSA provenance instead: each must be shown, by cosign, built and signed by
+#   the image workflows of ethereum-optimism/factory at a commit, called from
+#   ethereum-optimism/optimism at the release tag of that image and version (for
+#   op-node v1.21.0, refs/tags/op-node/v1.21.0), both in the signing certificate and in
+#   the provenance it signs. An image built from a branch, another tag or another
+#   repository fails.
 # - Trivy, in its image pinned by digest, with no Docker socket, a read-only root and no
 #   capabilities; it pulls each image from its registry itself, on a network with no way
 #   out but the egress proxy (scripts/lib/egress.sh), as the role trivy, which may reach
@@ -111,6 +118,33 @@ while read -r name identity issuer; do
   done <<<"$pins"
 done <<<"$signers"
 echo "signatures       $signed pinned images signed by their makers' identity, checked against the transparency log"
+op_repo="us-docker.pkg.dev/oplabs-tools-artifacts/images"
+op_factory='^https://github\.com/ethereum-optimism/factory/\.github/workflows/(build-images|apko-publish)\.yaml@[0-9a-f]{40}$'
+op_signed=0
+op_pinned=0
+while IFS= read -r ref; do
+  f="$(full "$ref")"
+  case "$f" in "$op_repo"/op-*) ;; *) continue ;; esac
+  op_pinned=$((op_pinned + 1))
+  component="${f#"$op_repo"/}"
+  component="${component%%:*}"
+  tag="${f#*:}"
+  tag="${tag%@sha256:*}"
+  want="refs/tags/$component/$tag"
+  if ! retry "the provenance of $f" "$work/prov.json" "$TOOLS_BIN/cosign" verify-attestation --type slsaprovenance1 \
+      --certificate-identity-regexp "$op_factory" --certificate-oidc-issuer "$github_oidc" \
+      --certificate-github-workflow-repository ethereum-optimism/optimism --certificate-github-workflow-ref "$want" "$f"; then
+    finding "$component:$tag has no provenance signed by ethereum-optimism/factory for $want"
+    continue
+  fi
+  src="$(jq -rs 'first | .payload | @base64d | fromjson | .predicate.buildDefinition.externalParameters.workflow | "\(.repository) \(.ref)"' "$work/prov.json")"
+  if [ "$src" = "https://github.com/ethereum-optimism/optimism $want" ]; then
+    op_signed=$((op_signed + 1))
+  else
+    finding "$component:$tag: its provenance names $src, not ethereum-optimism/optimism at $want"
+  fi
+done <<<"$pins"
+echo "provenance       $op_signed of $op_pinned OP Stack images built by ethereum-optimism/factory from their release tag"
 [ "$trivy_signed" = 1 ] || { echo "check-vuln: Trivy's image is not shown signed by its release workflow; it is not run"; exit 1; }
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 egress_up

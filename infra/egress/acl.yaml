@@ -52,6 +52,14 @@ services:
       - production.cloudfront.docker.com
       - production.cloudflare.docker.com
       - docker-images-prod.s3.dualstack.us-east-1.amazonaws.com
+  # The cluster's pull-through cache of Google's Artifact Registry
+  # (scripts/k8s/registry.sh), for the OP Stack's images: that registry only. Pulled
+  # through it, a manifest and a layer of op-node needed no other host.
+  - name: registry-cache-gar
+    project: settled
+    action: enforce
+    allowed_domains:
+      - us-docker.pkg.dev
 default:
   name: no-role
   project: settled

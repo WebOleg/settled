@@ -1,0 +1,69 @@
+# The batcher, as in infra/devnet/l2/compose.yaml: it reads the sequencer's blocks and
+# posts them to the L1 as blobs, signed with the batcher key (the Secret
+# l2-batcher-key). One replica only, ever: two batchers on one key would race for its
+# nonces. It keeps nothing on disk.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-batcher
+spec:
+  serviceName: op-batcher
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-batcher}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-batcher}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: op-batcher
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-batcher:v1.19.0@sha256:1d866b68302d3e071a8c4b1c35d0055ac8f44606d07c032d021d102523cc1462
+          command: [op-batcher]
+          args:
+            - --l1-eth-rpc=http://geth.settled-l1.svc.cluster.local:8545
+            - --l2-eth-rpc=http://op-reth:8545
+            - --rollup-rpc=http://op-node:9545
+            - --data-availability-type=blobs
+            - --batch-type=1
+            - --compression-algo=brotli-10
+            # Differs from production: close a channel after 5 L1 blocks (30 s) so the
+            # safe head moves within a minute on an idle chain.
+            - --max-channel-duration=5
+            # Up to 6 blobs in one transaction and up to 4 in flight: the load test
+            # showed the defaults (1 and 1) fall behind at 200 tx/s.
+            - --target-num-frames=6
+            - --max-pending-tx=4
+            - --num-confirmations=4
+            - --wait-node-sync
+            - --metrics.enabled
+            - --metrics.port=7300
+          env:
+            - {name: HOME, value: /tmp}
+            - name: OP_BATCHER_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: l2-batcher-key, key: key}}
+          ports:
+            - {name: metrics, containerPort: 7300}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 1Gi}}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-batcher
+spec:
+  selector: {app.kubernetes.io/name: op-batcher}
+  ports:
+    - {name: metrics, port: 7300}

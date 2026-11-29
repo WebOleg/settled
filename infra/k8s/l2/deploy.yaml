@@ -1,0 +1,91 @@
+# The L2's contracts, deployed to the cluster's L1 once by op-deployer v0.9.0, the image
+# scripts/devnet/l2-deploy.sh runs, from the intent cmd/l2-intent writes (the ConfigMap
+# l2-intent) with the deployer's key (the Secret l2-deployer-key). Its contracts are
+# the ones built into the image (the intent's locators are "embedded"), so it fetches
+# nothing. It writes the deployment into the volume l2-deployment: op-deployer's state,
+# genesis.json for the execution clients, rollup.json and the L1 addresses, then
+# .complete; a second container prints rollup.json and the addresses for k8s-l2.sh to
+# keep as the ConfigMap l2-deployment. Run again, the Job finds .complete and deploys
+# nothing; a half-made deployment is removed and made again.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: l2-deployment
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: l2-deploy
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: l2-deploy}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: deploy
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-deployer:v0.9.0@sha256:887ddaae8130c0510c6d4c8bc523d09f0d33c40696bee0e80c6a3dc243a0e7c8
+          command: [sh, -ec]
+          args:
+            - |
+              if [ -f /work/.complete ]; then echo "l2-deploy: deployed already"; exit 0; fi
+              find /work -mindepth 1 -delete
+              op-deployer init --l1-chain-id 3151908 --l2-chain-ids 420420 --workdir /work --intent-type custom >/tmp/init.log 2>&1 \
+                || { tail -20 /tmp/init.log; exit 1; }
+              cp /intent/intent.toml /work/intent.toml
+              DEPLOYER_PRIVATE_KEY="0x$(tr -d '[:space:]' </keys/deployer.key)"
+              export DEPLOYER_PRIVATE_KEY
+              op-deployer apply --workdir /work --l1-rpc-url http://geth.settled-l1.svc.cluster.local:8545 \
+                --deployment-target live --no-verify >/tmp/apply.log 2>&1 || { tail -30 /tmp/apply.log; exit 1; }
+              unset DEPLOYER_PRIVATE_KEY
+              for what in genesis rollup l1; do
+                op-deployer inspect "$what" --workdir /work 420420 >"/work/$what.json" 2>/tmp/inspect.log \
+                  || { tail -10 /tmp/inspect.log; exit 1; }
+              done
+              mv /work/l1.json /work/l1-addresses.json
+              touch /work/.complete
+              echo "l2-deploy: deployed, $(wc -c </work/genesis.json) bytes of genesis"
+          env: [{name: HOME, value: /tmp}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 4Gi}}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: intent, mountPath: /intent, readOnly: true}
+            - {name: key, mountPath: /keys, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: print
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-deployer:v0.9.0@sha256:887ddaae8130c0510c6d4c8bc523d09f0d33c40696bee0e80c6a3dc243a0e7c8
+          command: [sh, -ec]
+          args:
+            - |
+              echo "--- rollup.json"; cat /work/rollup.json
+              echo "--- l1-addresses.json"; cat /work/l1-addresses.json
+              echo "--- end"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+          volumeMounts:
+            - {name: work, mountPath: /work, readOnly: true}
+      volumes:
+        - {name: work, persistentVolumeClaim: {claimName: l2-deployment}}
+        - {name: intent, configMap: {name: l2-intent}}
+        - {name: key, secret: {secretName: l2-deployer-key, defaultMode: 0440}}
+        - {name: tmp, emptyDir: {}}

@@ -5,3 +5,4 @@
 10.250.0.10 builder
 10.250.0.11 trivy
 10.250.0.12 registry-cache
+10.250.0.13 registry-cache-gar

@@ -36,6 +36,14 @@ nodes:
       - {containerPort: 30545, hostPort: 38545, listenAddress: 127.0.0.1, protocol: TCP}
       - {containerPort: 30546, hostPort: 38546, listenAddress: 127.0.0.1, protocol: TCP}
       - {containerPort: 30400, hostPort: 34000, listenAddress: 127.0.0.1, protocol: TCP}
+      # The L2: the sequencer's op-reth JSON-RPC and websocket and op-node's API, the
+      # verifier's the same.
+      - {containerPort: 31545, hostPort: 48545, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 31546, hostPort: 48546, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 31595, hostPort: 49545, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 32545, hostPort: 58545, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 32546, hostPort: 58546, listenAddress: 127.0.0.1, protocol: TCP}
+      - {containerPort: 32595, hostPort: 59545, listenAddress: 127.0.0.1, protocol: TCP}
     extraMounts:
       - hostPath: "@REPO@/infra/k8s/policies"
         containerPath: /etc/kubernetes/settled

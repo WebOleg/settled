@@ -9,17 +9,20 @@
 # verifier to catch up.
 set -euo pipefail
 
-EL="http://127.0.0.1:18545"
-NODE="http://127.0.0.1:19545"
-L1="http://127.0.0.1:8545"
-VER_EL="http://127.0.0.1:28545"
-VER_NODE="http://127.0.0.1:29545"
+# L2_EL, L2_NODE, L2_VER_EL, L2_VER_NODE and L1_EL point it at another devnet, such as
+# the one on Kubernetes, with L2_ROLLUP, L2_SEQ_PEER and L2_VER_PEER for that
+# deployment's rollup.json and the peer IDs its node keys give.
+EL="${L2_EL:-http://127.0.0.1:18545}"
+NODE="${L2_NODE:-http://127.0.0.1:19545}"
+L1="${L1_EL:-http://127.0.0.1:8545}"
+VER_EL="${L2_VER_EL:-http://127.0.0.1:28545}"
+VER_NODE="${L2_VER_NODE:-http://127.0.0.1:29545}"
 EXPECTED_CHAIN_ID="0x66a44" # 420420
 LOOKBACK=50                 # L1 blocks searched for batches, 5 min at 6 s
 
 root="$(git rev-parse --show-toplevel)"
 batcher="$(jq -r '.[] | select(.role == "batcher") | .address' "$root/.devnet/l2/keys/addresses.json" | tr 'A-F' 'a-f')"
-inbox="$(jq -r '.batch_inbox_address' "$root/.devnet/l2/deployer/rollup.json" | tr 'A-F' 'a-f')"
+inbox="$(jq -r '.batch_inbox_address' "${L2_ROLLUP:-$root/.devnet/l2/deployer/rollup.json}" | tr 'A-F' 'a-f')"
 
 call() {
   curl -sf -m 3 -H 'Content-Type: application/json' \
@@ -118,8 +121,8 @@ echo "batches          $blob_txs blob transactions from the batcher to the inbox
 
 # Verifier. Peer IDs come from the node keys (l2-init.sh); each op-node must announce
 # the ID its key gives, and the verifier must be connected to the sequencer.
-seq_peer="$(cat "$root/.devnet/l2/sequencer/peer-id")"
-ver_peer="$(cat "$root/.devnet/l2/verifier/peer-id")"
+seq_peer="${L2_SEQ_PEER:-$(cat "$root/.devnet/l2/sequencer/peer-id")}"
+ver_peer="${L2_VER_PEER:-$(cat "$root/.devnet/l2/verifier/peer-id")}"
 t=0
 until call "$VER_EL" eth_chainId '[]' >/dev/null 2>&1 && call "$VER_NODE" optimism_syncStatus '[]' >/dev/null 2>&1; do
   [ "$t" -lt 120 ] || fail "verifier op-reth or op-node does not answer after 120 s"

@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-down obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-down l1-logs l1-check l1-blob-check l2-keys l2-fund l2-deploy l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-down bridge-reset l2-logs l2-down l2-reset k8s-up k8s-check k8s-down k8s-l1-up k8s-l1-check k8s-l1-reset
+.PHONY: help up down status reset obs-up obs-check obs-down obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-down l1-logs l1-check l1-blob-check l2-keys l2-fund l2-deploy l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-down bridge-reset l2-logs l2-down l2-reset k8s-up k8s-check k8s-down k8s-l1-up k8s-l1-check k8s-l1-reset k8s-l2-up k8s-l2-check k8s-l2-reset
 
 L1 := docker compose -f infra/devnet/l1/compose.yaml
 L2 := docker compose -f infra/devnet/l2/compose.yaml
@@ -240,6 +240,15 @@ k8s-l1-check: ## Show the L1 on Kubernetes passes l1-check, finalizes, takes a b
 
 k8s-l1-reset: ## Delete the L1 on Kubernetes and its volumes, for a new genesis
 	@scripts/k8s/k8s-l1.sh --reset
+
+k8s-l2-up: ## Start the L2 on the Kubernetes cluster: its contracts deployed by a Job, the sequencer, verifier, batcher and proposer; needs k8s-l1-up and l2-keys
+	@scripts/k8s/k8s-l2.sh
+
+k8s-l2-check: ## Show the L2 on Kubernetes passes l2-check on the cluster's L1, runs unprivileged and is closed to other namespaces
+	@scripts/k8s/k8s-l2-check.sh
+
+k8s-l2-reset: ## Delete the L2 on Kubernetes, its volumes and the secrets made for it; role keys are kept
+	@scripts/k8s/k8s-l2.sh --reset
 
 k8s-down: ## Delete the devnet's local Kubernetes cluster and everything in it
 	@scripts/k8s/k8s-down.sh

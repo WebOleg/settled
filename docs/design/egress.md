@@ -64,6 +64,7 @@ devnet's containers that need it.
 | `builder` | 10.250.0.10 | BuildKit, the builder of every image built here | base images, Go modules and Python packages, for every step of a build |
 | `trivy` | 10.250.0.11 | Trivy (`make check-vuln`) | its vulnerability database, and each image it scans, from the image's registry |
 | `registry-cache` | 10.250.0.12 | `settled-registry`, the cluster's pull-through cache | Docker Hub's images for the cluster ([kubernetes.md](kubernetes.md)) |
+| `registry-cache-gar` | 10.250.0.13 | `settled-registry-gar`, the cluster's cache of Google's Artifact Registry | the OP Stack's images, from `us-docker.pkg.dev` only |
 
 ## How the lists were made
 

@@ -1,0 +1,63 @@
+# The proposer, as in infra/devnet/l2/compose.yaml: it posts the verifier's view of the
+# chain to the L1 as dispute games of type 5 (super roots) on this deployment's
+# DisputeGameFactory (the ConfigMap l2-deployment), signed with the proposer key (the
+# Secret l2-proposer-key). It reads the roots from the verifier, which derives the
+# chain from the L1, not from the sequencer that built it. One replica only, ever.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-proposer
+spec:
+  serviceName: op-proposer
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-proposer}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-proposer}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: op-proposer
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-proposer:v1.17.1@sha256:4e5c88fefd52a31961a09cd4bbb8883a1afcdd875ee651ab664a5268bd0c05e6
+          command: [op-proposer]
+          args:
+            - --l1-eth-rpc=http://geth.settled-l1.svc.cluster.local:8545
+            - --superroot-rpcs=http://verifier-op-node:9545
+            - --game-type=5
+            # Differs from production, where a proposal is made about once an hour.
+            - --proposal-interval=60s
+            - --num-confirmations=4
+            - --metrics.enabled
+            - --metrics.port=7300
+          env:
+            - {name: HOME, value: /tmp}
+            - name: OP_PROPOSER_GAME_FACTORY_ADDRESS
+              valueFrom: {configMapKeyRef: {name: l2-deployment, key: game-factory}}
+            - name: OP_PROPOSER_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: l2-proposer-key, key: key}}
+          ports:
+            - {name: metrics, containerPort: 7300}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-proposer
+spec:
+  selector: {app.kubernetes.io/name: op-proposer}
+  ports:
+    - {name: metrics, port: 7300}

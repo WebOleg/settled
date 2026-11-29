@@ -13,6 +13,7 @@ import (
 
 type fakeReader struct {
 	notFoundCalls int
+	indexingCalls int
 	err           error
 	calls         int
 }
@@ -21,6 +22,9 @@ func (f *fakeReader) TransactionReceipt(_ context.Context, _ common.Hash) (*type
 	f.calls++
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.calls <= f.indexingCalls {
+		return nil, errors.New("transaction indexing is in progress")
 	}
 	if f.calls <= f.notFoundCalls {
 		return nil, ethereum.NotFound
@@ -53,5 +57,16 @@ func TestReceiptGivesUpWhenContextEnds(t *testing.T) {
 	_, err := Receipt(ctx, &fakeReader{notFoundCalls: 1 << 30}, common.Hash{})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestReceiptWaitsWhileGethIndexes(t *testing.T) {
+	r := &fakeReader{indexingCalls: 1}
+	got, err := Receipt(context.Background(), r, common.Hash{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != types.ReceiptStatusSuccessful || r.calls != 2 {
+		t.Fatalf("status %d after %d calls, want success after 2", got.Status, r.calls)
 	}
 }
