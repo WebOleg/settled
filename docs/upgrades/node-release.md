@@ -23,15 +23,37 @@ During, one node at a time, each checked before the next:
 
 | Step | Shown by |
 |---|---|
-| The verifier's op-reth, then its op-node | Each reports the new version; the verifier is back within 5 blocks of the sequencer, its safe head past where it was, and a block both hold has the same hash |
-| The sequencer's op-reth, then its op-node | Each reports the new version; how long the sequencer made no block; the verifier in step with it again, hash for hash |
+| The verifier's op-reth, then its op-node | Each reports the release its image is tagged with, waited for up to 600 s; the verifier is back within 5 blocks of the sequencer, its safe head past where it was, and a block both hold has the same hash |
+| The sequencer's op-reth, then its op-node | Each reports the release its image is tagged with; how long the sequencer made no block; the verifier in step with it again, hash for hash |
 
 After:
 
 | Check | Shown by |
 |---|---|
-| Every node on the release | Each StatefulSet runs the image the manifests pin, as the internal registry holds it |
+| Every node on the release | Each StatefulSet runs the image the manifests pin, as the internal registry holds it, and each node reports that release |
 | The L2 as before | `make l2-check`; then, in `make e2e`, the deposit and withdrawal checks, the drills and the Karst activation |
+
+## The upgrade
+
+From `make l2-upgrade` in CI, [e2e run 46515134994](https://github.com/WebOleg/settled/actions/runs/46515134994)
+on 2026-11-30, 98 s in all.
+
+| Before | After |
+|---|---|
+| `op-reth/v2.9.0-72fcf947`, op-node `v1.20.2` on both nodes | `op-reth/v2.10.0-65e80332`, op-node `v1.21.0` on both nodes |
+
+| Step | Ready after | The sequencer made no block for | The verifier in step |
+|---|---|---|---|
+| The verifier's op-reth | 4 s | | 3 s later, block 348 the same on both |
+| The verifier's op-node | 3 s | | 9 s later, block 354 |
+| The sequencer's op-reth | 3 s | 6 s | at once, block 357 |
+| The sequencer's op-node | 2 s | 7 s | 27 s later, block 372 |
+
+`make l2-check` passed after it; the deposit and withdrawal checks, the drills and the
+Karst activation then ran on the upgraded nodes. In that run each step read the
+upgraded node's version as soon as its pod was ready, before its RPC answered, and
+logged it empty; the release was shown only after the last step, for every node. A step
+now waits for the node to report its release, and fails if it does not.
 
 A running L2 never moves back to an older release: `L2_RELEASE=previous` is refused for
 an L2 that already runs.
