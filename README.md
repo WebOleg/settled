@@ -14,7 +14,7 @@ Everything runs on one machine and needs no cloud account.
 
 ## Status
 
-Stages 1 to 5 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
+Stages 1 to 6 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
 on it, the L2 sequencer produces blocks and the batcher posts them to the L1 as blobs,
 so the L2 safe head follows the L1. A verifier node derives the same chain from the L1
 and receives new blocks from the sequencer over peer-to-peer. The proposer posts the L2
@@ -34,6 +34,9 @@ signer signs only what the ledger holds, within its limits, with a key in a KMS 
 never leaves, and records every decision;
 a payment made without the ledger waits in suspense until two operators explain it; and
 the ledger equals what the vault on chain accounts for, to the wei.
+All of it runs on a local Kubernetes cluster closed by default, which pulls every image
+from its own registry and admits only images signed by the devnet's key, and CI builds
+it from nothing and runs it end to end on every push to `main`.
 This file describes only what exists and grows with the code.
 
 The rules the code follows are in [ENGINEERING.md](ENGINEERING.md). The plan is in
@@ -223,8 +226,11 @@ make k8s-check
 
 starts the local Kubernetes cluster the whole devnet runs on, made by kind, every
 namespace closed by default: the restricted Pod Security Standard enforced, all traffic
-denied but DNS. The check tries to break both and shows the cluster refuse; `make up`
-starts it first. How the devnet runs on it is in
+denied but DNS, and only images signed by the devnet's key admitted, from the cluster's
+internal registry, which is the only one its node pulls from. Each image built here is
+signed with its SBOM and build provenance; every other image is promoted into that
+registry after its maker's signature or provenance is checked. The check tries to break
+each rule and shows the cluster refuse; `make up` starts it first. How the devnet runs on it is in
 [docs/design/kubernetes.md](docs/design/kubernetes.md).
 
 ```sh
@@ -235,6 +241,14 @@ make k8s-l2-check
 show the L1 and the L2 on the cluster pass `l1-check` and `l2-check`, every pod
 unprivileged and closed to the other namespaces, and the L1 going on after every pod is
 deleted.
+
+```sh
+make e2e
+```
+
+runs the devnet end to end, as CI does on every push to `main`: `make up` on a new
+cluster, the checks above, the ledger reconciled with the chain, a deposit, a withdrawal
+and the drills; about an hour.
 
 ## Checks
 
