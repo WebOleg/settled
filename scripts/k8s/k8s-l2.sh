@@ -5,7 +5,8 @@
 # in .devnet/l2/sequencer and verifier, writes the intent (cmd/l2-intent) and the L1 chain
 # config op-node takes (scripts/devnet/l1-chain-config.sh, from the cluster's L1
 # genesis), loads them and the role keys as ConfigMaps and Secrets, each key in the
-# Secret of the one workload that uses it, applies the manifests, waits for the Job
+# Secret of the one workload that uses it, applies the manifests with their images
+# promoted into the internal registry (scripts/lib/supply.sh), waits for the Job
 # that deploys the contracts, keeps what it printed (rollup.json, the L1 addresses, the
 # game factory, the L1's genesis hash) as the ConfigMap l2-deployment and in
 # .devnet/l2/deployer for the tools on this machine, with each node's peer ID, and waits
@@ -18,6 +19,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
+# shellcheck source=scripts/lib/supply.sh
+. scripts/lib/supply.sh
 k8s_tools
 ns=settled-l2
 state=".devnet/l2"
@@ -107,7 +110,8 @@ apply_made secret l2-sequencer --from-file=jwt.hex="$state/sequencer/jwt.hex" --
 apply_made secret l2-verifier --from-file=jwt.hex="$state/verifier/jwt.hex" --from-file=p2p.key="$state/verifier/p2p.key"
 for role in sequencer batcher proposer; do role_key "$role"; done
 
-"$K8S_BIN/kustomize" build infra/k8s/l2 | kc apply -f - >/dev/null
+rendered="$(k8s_render infra/k8s/l2)" || fail "the L2's manifests, for the internal registry, do not hold to the rules"
+k8s_apply "$rendered"
 # The Job completes or fails; either ends the wait, which gives up after 15 minutes.
 n=0
 while :; do

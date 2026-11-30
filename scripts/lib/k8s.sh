@@ -36,31 +36,72 @@ k8s_made() {
   kc -n "$ns" label "$kind" "$name" "$label" --overwrite >/dev/null
 }
 
-# k8s_pin_built <kustomization> <name=digest...>: the kustomization built, each image built
-# here pinned by the digest it was pushed with, then held to every rule cmd/k8s-lint
-# checks, the digest rule included; printed for kubectl apply.
-# registry_local and registry_upstreams come from scripts/k8s/registry.sh.
+# k8s_render <kustomization> <name=index digest...>: the kustomization built, for the
+# cluster's internal registry only (scripts/lib/supply.sh, sourced by the caller): each
+# image built here, named without a digest and pushed with the given index, signed with
+# its SBOM and provenance and pinned by its own digest; each third-party image, pinned
+# by digest, promoted and named by its reference in the internal registry. The result is
+# held to every rule cmd/k8s-lint checks, with the internal registry as the only one
+# allowed, and printed for kubectl apply. The manifests keep the third-party references,
+# which check-vuln checks; what the cluster gets names no other registry.
+# registry_local comes from scripts/k8s/registry.sh.
 # shellcheck disable=SC2154
-k8s_pin_built() {
-  local dir="$1" rendered
+k8s_render() {
+  local dir="$1" rendered p name d pins="" map="" ref to
   shift
   rendered="$("$K8S_BIN/kustomize" build "$dir")" || return 1
-  # Each line "image: <registry>/<name>" whose name was pushed gets "@<digest>"; nothing
-  # else changes.
-  rendered="$(awk -v reg="$registry_local" -v pins="$*" '
-    BEGIN { n = split(pins, p, " "); for (i = 1; i <= n; i++) { split(p[i], kv, "="); d[kv[1]] = kv[2] } }
+  for p in "$@"; do
+    name="${p%%=*}"
+    d="$(supply_built "$name" "${p#*=}")" || return 1
+    pins="$pins $name=$d"
+  done
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    to="$(supply_promote "$ref")" || return 1
+    map="$map $ref>$to"
+  done < <(awk '/^ *(- )?image: [^ ]+@sha256:[0-9a-f]+$/ { sub(/^ *(- )?image: /, ""); print }' <<<"$rendered" | grep -v "^$registry_local/" | sort -u)
+  # Each line "image: <reference>" (or "- image:") whose reference was promoted, or was built here and
+  # pushed, gets its reference in the internal registry; nothing else changes.
+  rendered="$(awk -v reg="$registry_local" -v pins="$pins" -v map="$map" '
+    BEGIN {
+      n = split(pins, p, " "); for (i = 1; i <= n; i++) { split(p[i], kv, "="); d[kv[1]] = kv[2] }
+      n = split(map, m, " "); for (i = 1; i <= n; i++) { split(m[i], kv, ">"); to[kv[1]] = kv[2] }
+    }
     {
-      if (match($0, /^ *image: [^ ]+$/)) {
-        ref = $0; sub(/^ *image: /, "", ref)
-        if (index(ref, reg "/") == 1) { name = substr(ref, length(reg) + 2); if (name in d) { print $0 "@" d[name]; next } }
+      if (match($0, /^ *(- )?image: [^ ]+$/)) {
+        pre = $0; sub(/image: .*/, "", pre)
+        ref = $0; sub(/^ *(- )?image: /, "", ref)
+        if (ref in to) { print pre "image: " to[ref]; next }
+        if (index(ref, reg "/") == 1) { name = substr(ref, length(reg) + 2); if (name in d) { print pre "image: " ref "@" d[name]; next } }
       }
       print
     }' <<<"$rendered")" || return 1
-  go run ./cmd/k8s-lint -registries "$registry_upstreams" <<<"$rendered" >/dev/null || {
-    go run ./cmd/k8s-lint -registries "$registry_upstreams" <<<"$rendered" | head -10 >&2
+  go run ./cmd/k8s-lint -registries "$registry_local" <<<"$rendered" >/dev/null || {
+    go run ./cmd/k8s-lint -registries "$registry_local" <<<"$rendered" | head -10 >&2
     return 1
   }
   printf '%s\n' "$rendered"
+}
+
+# k8s_apply <manifests>: kubectl apply, but a Job that has completed is left as it is:
+# it has done its work once, and its pod template cannot change, so a new image
+# reference for it (a promotion) would fail the whole apply.
+k8s_apply() {
+  local complete
+  complete="$(kc get jobs -A -o json | jq -r '.items[] | select((.status.succeeded // 0) > 0) | "\(.metadata.namespace)/\(.metadata.name)"' | tr '\n' ' ')" || return 1
+  awk -v complete=" $complete" '
+    function flush() {
+      if (buf != "" && !(job && index(complete, " " ns "/" nm " "))) printf "%s", buf
+      buf = ""; job = 0; ns = ""; nm = ""
+    }
+    /^---$/ { flush(); buf = $0 "\n"; next }
+    {
+      buf = buf $0 "\n"
+      if ($0 == "kind: Job") job = 1
+      if (nm == "" && $0 ~ /^  name: /) { nm = $0; sub(/^  name: /, "", nm) }
+      if ($0 ~ /^  namespace: /) { ns = $0; sub(/^  namespace: /, "", ns) }
+    }
+    END { flush() }' <<<"$1" | kc apply -f - >/dev/null
 }
 
 # k8s_rollout <namespace> <timeout> <statefulset...>: waits for each StatefulSet to run

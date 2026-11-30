@@ -16,7 +16,8 @@ egress_subnet="10.250.0.0/24"
 egress_name="settled-egress"
 egress_ip="10.250.0.2"
 # Docker gives an address of its own choosing (a cluster node's) only from the upper
-# half; the lower half is the proxy's and the roles', which are always given.
+# half; the lower half is the proxy's, the internal registry's and the roles', which are
+# always given.
 egress_dynamic="10.250.0.128/25"
 egress_proxy="http://$egress_ip:4750"
 egress_root="$(git rev-parse --show-toplevel)"
@@ -25,8 +26,12 @@ export egress_network egress_proxy
 # role's address; buildx reaches it through docker exec.
 egress_builder="settled-builder"
 egress_buildkitd="settled-buildkitd"
-# The cluster's registry of images built here (scripts/k8s/registry.sh), on settled-egress.
-egress_local_registry="settled-registry-local"
+# The cluster's internal registry (scripts/k8s/registry.sh), on settled-egress at an
+# address of its own outside the roles': it never goes out. It is named by its address,
+# since containerd, cosign and policy-controller speak plain HTTP to a private address
+# and HTTPS to a name.
+egress_local_ip="10.250.0.3"
+egress_local_registry="$egress_local_ip:5000"
 buildkit_image="docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"
 
 # egress_tag: the proxy's image tag, from everything it is built from and this
@@ -73,7 +78,7 @@ egress_network_up() {
     [ -n "$name" ] || continue
     ip="${ip%/*}"
     m="$(awk -v a="$ip" '$1 == a { print $2; exit }' "$egress_root/infra/egress/roles")"
-    if [ -n "$m" ] || [ "$ip" = "$egress_ip" ]; then
+    if [ -n "$m" ] || [ "$ip" = "$egress_ip" ] || [ "$ip" = "$egress_local_ip" ]; then
       docker network connect --ip "$ip" "$egress_network" "$name" || return 1
     else
       docker network connect "$egress_network" "$name" || return 1
@@ -134,8 +139,8 @@ egress_opts() {
 # be loaded first; the masked system paths stay as Docker sets them. buildx reaches it
 # through docker exec (the remote driver), with no port; the proxy is in its environment
 # for the base images it pulls, and egress_build_image passes it to each RUN step. Its
-# configuration (infra/egress/buildkitd.toml) names the cluster's registry of images
-# built here, which it reaches directly on the closed network (NO_PROXY).
+# configuration (infra/egress/buildkitd.toml) names the cluster's internal registry,
+# which it reaches directly on the closed network (NO_PROXY).
 egress_builder_up() {
   local addr state holder n apparmor="" profile=() config
   egress_up || return 1
@@ -162,7 +167,7 @@ egress_builder_up() {
       --label "settled.buildkitd=$config" \
       --security-opt seccomp=unconfined ${profile[@]+"${profile[@]}"} --cap-drop NET_ADMIN --cap-drop NET_RAW \
       -e "HTTPS_PROXY=$egress_proxy" -e "HTTP_PROXY=$egress_proxy" -e "https_proxy=$egress_proxy" -e "http_proxy=$egress_proxy" \
-      -e "NO_PROXY=$egress_local_registry" -e "no_proxy=$egress_local_registry" \
+      -e "NO_PROXY=$egress_local_ip" -e "no_proxy=$egress_local_ip" \
       -v "$egress_root/infra/egress/buildkitd.toml:/home/user/.config/buildkit/buildkitd.toml:ro" \
       "$buildkit_image" --oci-worker-no-process-sandbox >/dev/null || {
       echo "egress: the builder did not start" >&2
@@ -198,12 +203,14 @@ egress_build_image() {
 }
 
 # egress_push_image <name> <docker buildx build arguments...>: builds an image on the
-# builder and pushes it to the cluster's registry of images built here as
-# settled-registry-local:5000/<name>; prints the digest it was pushed with, by which
-# the cluster's manifests are pinned at apply. RUN steps go out as in egress_build_image.
-# Every time in the image is the last commit's (SOURCE_DATE_EPOCH, rewrite-timestamp),
-# so the same source builds the same digest and a run that changes nothing restarts
-# nothing.
+# builder and pushes it to the cluster's internal registry as 10.250.0.3:5000/<name>,
+# with BuildKit's SBOM of it (SPDX, from its scanner image) and the SLSA provenance of
+# its build (mode=max) in an attestation manifest beside it; prints the digest of the
+# image index it was pushed with, which scripts/lib/supply.sh reads, signs and pins.
+# RUN steps go out as in egress_build_image. Every time in the image is the last
+# commit's (SOURCE_DATE_EPOCH, rewrite-timestamp), so the same source builds the same
+# image digest and a run that changes nothing restarts nothing; the index differs from
+# build to build, since the provenance records when each ran.
 egress_push_image() {
   local name="$1" meta digest epoch
   shift
@@ -211,8 +218,8 @@ egress_push_image() {
   epoch="$(git -C "$egress_root" log -1 --format=%ct)" || return 1
   meta="$(mktemp)"
   docker buildx build --builder "$egress_builder" -q --metadata-file "$meta" \
-    --build-arg "SOURCE_DATE_EPOCH=$epoch" \
-    --output "type=image,name=$egress_local_registry:5000/$name:latest,push=true,rewrite-timestamp=true" \
+    --build-arg "SOURCE_DATE_EPOCH=$epoch" --sbom=true --provenance=mode=max \
+    --output "type=image,name=$egress_local_registry/$name:latest,push=true,rewrite-timestamp=true" \
     --build-arg "HTTPS_PROXY=$egress_proxy" --build-arg "HTTP_PROXY=$egress_proxy" \
     --build-arg "https_proxy=$egress_proxy" --build-arg "http_proxy=$egress_proxy" "$@" >/dev/null || { rm -f "$meta"; return 1; }
   digest="$(jq -r '."containerimage.digest" // empty' "$meta")"

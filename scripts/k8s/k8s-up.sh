@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Starts the devnet's local Kubernetes cluster (infra/k8s/kind.yaml) if it is not there,
-# checks it runs the pinned node image and Kubernetes version, starts the cache it pulls
-# Docker Hub's images through (registry.sh), closes the node to the internet
-# (node-egress.sh), and applies what every namespace starts with (infra/k8s/base). Run again, it changes nothing that is in place.
+# checks it runs the pinned node image and Kubernetes version, starts the internal
+# registry it pulls every image from and the caches images are promoted from
+# (registry.sh), closes the node to the internet (node-egress.sh), applies what every
+# namespace starts with (infra/k8s/base), and starts admission, which lets only signed
+# images in (k8s-admission.sh). Run again, it changes nothing that is in place.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -48,4 +50,5 @@ server="$(kc version -o json | jq -r '.serverVersion.gitVersion')"
 registry_up
 node_egress_close
 "$K8S_BIN/kustomize" build infra/k8s/base | kc apply -f - >/dev/null
+scripts/k8s/k8s-admission.sh
 echo "k8s-up: ok, Kubernetes $server on $(kc get nodes --no-headers | wc -l | tr -d ' ') node; namespaces: $(kc get ns -l pod-security.kubernetes.io/enforce=restricted -o name | sed 's#namespace/##' | tr '\n' ' ')"

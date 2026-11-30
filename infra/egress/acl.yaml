@@ -60,6 +60,15 @@ services:
     action: enforce
     allowed_domains:
       - us-docker.pkg.dev
+  # The cluster's pull-through cache of GitHub's registry (scripts/k8s/registry.sh), for
+  # policy-controller's image: that registry, and the host it sends a client to for
+  # blobs.
+  - name: registry-cache-ghcr
+    project: settled
+    action: enforce
+    allowed_domains:
+      - ghcr.io
+      - pkg-containers.githubusercontent.com
 default:
   name: no-role
   project: settled

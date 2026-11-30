@@ -7,16 +7,24 @@
 # - Network policies: a server and a client in the bridge's namespace cannot reach each
 #   other; with a policy that names both ends and the port, they can, by the server's
 #   name, so DNS works too; a client in the L1's namespace still cannot.
-# The probes run the PostgreSQL image the ledger runs, as its unprivileged user, and are
-# removed at the end, whatever happens.
+# - Admission: in each of the devnet's namespaces, a pod whose image is the same
+#   PostgreSQL copied into the internal registry without a signature is refused, and so
+#   is a pod that names it on Docker Hub, which no policy covers.
+# - The node: it reaches nothing on the internet, and pulls from the internal registry
+#   and from no other.
+# The probes run the PostgreSQL image the ledger runs, promoted into the internal
+# registry, as its unprivileged user, and are removed at the end, whatever happens.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
+# shellcheck source=scripts/lib/supply.sh
+. scripts/lib/supply.sh
 fail() { echo "k8s-check: FAIL: $*"; exit 1; }
-image="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/bridge/postgres.yaml)"
-[ -n "$image" ] || fail "no pinned PostgreSQL image in infra/k8s/bridge/postgres.yaml"
+upstream="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/bridge/postgres.yaml)"
+[ -n "$upstream" ] || fail "no pinned PostgreSQL image in infra/k8s/bridge/postgres.yaml"
+image="$(supply_promote "$upstream")" || fail "could not promote $upstream"
 probe_ns="settled-psa-probe"
 cleanup() {
   kc -n settled-bridge delete pod,service,networkpolicy -l settled/probe=k8s-check --ignore-not-found --wait=false >/dev/null 2>&1 || true
@@ -131,13 +139,39 @@ echo "network          settled-bridge: client to $name allowed by the policy nam
 if reach settled-l1 "$ip"; then fail "a client in settled-l1 reached the bridge's server"; fi
 if reach settled-l1 "$name"; then fail "a client in settled-l1 reached the bridge's server by name"; fi
 echo "network          settled-l1: client to the bridge's server still refused"
-# The node itself: nothing on the internet, the cache and the cluster yes
-# (infra/k8s/node/settled-egress.sh).
+
+echo
+echo "== Admission =="
+# The same PostgreSQL, copied from the cache into the internal registry under a name of
+# its own and never signed.
+unsigned="$registry_local/admission-probe/unsigned@${image#*@}"
+supply_cosign ro copy --allow-http-registry --force "settled-registry:5000/library/postgres@${image#*@}" "${unsigned%@*}:probe" >/dev/null 2>&1 \
+  || fail "could not copy the unsigned probe image"
+for ns in settled-l1 settled-l2 settled-bridge settled-obs; do
+  for ref in "$unsigned" "$(makers_full "$upstream")"; do
+    if out="$(pod psa-ok probe restricted | sed "s#image: $image#image: $ref#" | kc -n "$ns" apply --dry-run=server -f - 2>&1)"; then
+      fail "$ns admitted $ref"
+    fi
+    case "$ref:$out" in
+      "$unsigned":*'denied the request'*'no signatures found'*) ;;
+      *:*'denied the request'*'no matching policies'*) [ "$ref" != "$unsigned" ] || fail "$ns refused $ref, but not for its signature: $out" ;;
+      *) fail "$ns refused $ref, but not by policy-controller: $out" ;;
+    esac
+  done
+  echo "admission        $ns: unsigned refused, Docker Hub's refused (no policy matches it), signed admitted"
+done
+
+echo
+echo "== The node =="
+# Nothing on the internet, the internal registry yes (infra/k8s/node/settled-egress.sh,
+# scripts/k8s/registry.sh).
 node="$K8S_CLUSTER-control-plane"
 out="$(docker exec "$node" curl -sS -o /dev/null -m 8 -w '%{http_code}' https://example.com 2>&1 || true)"
 case "$out" in *000*|*"Connection refused"*|*"Couldn't connect"*) ;; *) fail "the node reached example.com: $out" ;; esac
 docker exec "$node" systemctl is-enabled settled-egress.service >/dev/null || fail "the node's egress rule is not enabled at boot"
-docker exec "$node" crictl pull docker.io/library/registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c >/dev/null \
-  || fail "the node could not pull through the cache"
-echo "node             refuses the internet (example.com), pulls through the cache"
+docker exec "$node" crictl pull "$image" >/dev/null || fail "the node could not pull $image from the internal registry"
+if docker exec "$node" crictl pull "$(makers_full "$upstream")" >/dev/null 2>&1; then
+  fail "the node pulled $upstream from Docker Hub"
+fi
+echo "node             refuses the internet (example.com); pulls from the internal registry, not from Docker Hub"
 echo "k8s-check: ok"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The devnet end to end, as CI runs it on every push to main (.github/workflows/e2e.yml)
 # and anyone can here: make up from nothing on a new cluster, then each part shown to
-# work and to hold to its rules: the cluster's isolation and unprivileged pods on the L1
-# and the L2, the ledger reconciled with the chain to the wei, a deposit credited once
+# work and to hold to its rules: the cluster's admission of signed images only, Pod
+# Security and network policies, isolation and unprivileged pods on the L1 and the L2, the ledger reconciled with the chain to the wei, a deposit credited once
 # final, a withdrawal paid by the payer through the signer and kms-dev and settled once
 # final, and the two drills, an alert firing and clearing for a stopped batcher and a
 # stopped PostgreSQL. The ledger can be reconciled only once the vault's deployment is
@@ -34,7 +34,7 @@ step() {
 }
 
 started=$(date +%s)
-for target in up k8s-l1-check k8s-l2-check; do step "$target"; done
+for target in up k8s-check k8s-l1-check k8s-l2-check; do step "$target"; done
 
 want="$(jq -r '.block' .devnet/vault/record/deployment.json)"
 n=0

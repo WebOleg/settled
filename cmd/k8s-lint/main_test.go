@@ -80,7 +80,7 @@ func TestLint_eachBreachIsNamed(t *testing.T) {
 		{"no cpu request", "requests: {cpu: 10m, memory: 16Mi}", "requests: {memory: 16Mi}", "requests no cpu"},
 		{"a token", "automountServiceAccountToken: false", "automountServiceAccountToken: true", "mounts a service account token"},
 		{"host network", "automountServiceAccountToken: false", "automountServiceAccountToken: false\n      hostNetwork: true", "shares a host namespace"},
-		{"another registry", "image: example/app:1@", "image: ghcr.io/example/app:1@", "is from ghcr.io, which no cache of the cluster fronts"},
+		{"another registry", "image: example/app:1@", "image: ghcr.io/example/app:1@", "is from ghcr.io, which is not one the cluster may pull from"},
 		{"service links", "enableServiceLinks: false", "enableServiceLinks: true", "variables for the namespace's services"},
 	} {
 		if !strings.Contains(good, c.from) {
@@ -122,9 +122,9 @@ func TestRegistry_asContainerdReadsAReference(t *testing.T) {
 // An image built here is named without a digest in the manifests, from the registry
 // -built-here names only; the script that applies them pins it and lints without it.
 func TestLint_anImageBuiltHereIsPinnedAtApply(t *testing.T) {
-	m := strings.Replace(good, "image: example/app:1@sha256:0000000000000000000000000000000000000000000000000000000000000000", "image: settled-registry-local:5000/app", 1)
+	m := strings.Replace(good, "image: example/app:1@sha256:0000000000000000000000000000000000000000000000000000000000000000", "image: 10.250.0.3:5000/app", 1)
 	defer func() { builtHere = "" }()
-	builtHere = "settled-registry-local:5000"
+	builtHere = "10.250.0.3:5000"
 	registries = map[string]bool{"docker.io": true, builtHere: true}
 	objects, err := read(strings.NewReader(m))
 	if err != nil {
@@ -137,8 +137,8 @@ func TestLint_anImageBuiltHereIsPinnedAtApply(t *testing.T) {
 	if b := lint(objects); len(b) != 1 || !strings.Contains(b[0], "is not pinned by digest") {
 		t.Fatalf("without -built-here: %v, want one breach saying it is not pinned", b)
 	}
-	builtHere = "settled-registry-local:5000"
-	other := strings.Replace(m, "settled-registry-local:5000/app", "example/app:1", 1)
+	builtHere = "10.250.0.3:5000"
+	other := strings.Replace(m, "10.250.0.3:5000/app", "example/app:1", 1)
 	objects, err = read(strings.NewReader(other))
 	if err != nil {
 		t.Fatal(err)

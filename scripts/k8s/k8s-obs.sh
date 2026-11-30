@@ -3,7 +3,8 @@
 # Grafana's admin password (obs-init.sh), loads infra/observability's configuration
 # (Prometheus and its alerts, Alertmanager, Grafana's data source and dashboards) and the
 # vault's deployment record as ConfigMaps, builds the vault exporter on the builder and
-# pushes it to the cluster's registry, applies the manifests with it pinned by digest,
+# pushes it to the cluster's internal registry, applies the manifests with it signed and
+# pinned by digest and the others promoted (scripts/lib/supply.sh),
 # and waits for every part. A part whose configuration changed is started again, since
 # Prometheus and Alertmanager read theirs at start. Run again, it changes nothing that
 # is in place. With --reset, deletes observability, its volumes and what it made.
@@ -12,8 +13,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
-# shellcheck source=scripts/k8s/registry.sh
-. scripts/k8s/registry.sh
+# shellcheck source=scripts/lib/supply.sh
+. scripts/lib/supply.sh
 k8s_tools
 ns=settled-obs
 made_by="settled/made-by=k8s-obs"
@@ -42,8 +43,8 @@ made configmap vault-record --from-file=deployment.json="$record"
 
 digest="$(egress_push_image vault-exporter -f infra/images/vault-exporter/Dockerfile .)" || fail "could not build and push vault-exporter"
 echo "k8s-obs: built vault-exporter, ${digest:0:19}…"
-rendered="$(k8s_pin_built infra/k8s/observability "vault-exporter=$digest")" || fail "observability's manifests, pinned, do not hold to the rules"
-kc apply -f - >/dev/null <<<"$rendered"
+rendered="$(k8s_render infra/k8s/observability "vault-exporter=$digest")" || fail "observability's manifests, for the internal registry, do not hold to the rules"
+k8s_apply "$rendered"
 
 # Each part's configuration, hashed; a part whose hash differs from the one it last
 # started with is started again.

@@ -1,0 +1,16 @@
+# The namespace of the admission webhook. It enforces the restricted Pod Security
+# Standard like the devnet's own, and is not labelled policy.sigstore.dev/include: the
+# webhook does not admit its own pods, or it could never start.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cosign-system
+  annotations:
+    settled/holds: "admission: policy-controller, which admits only signed images"
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: v1.37
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: v1.37

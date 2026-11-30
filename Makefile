@@ -186,10 +186,10 @@ bridge-drill: ## Stop the ledger's PostgreSQL, see DepositIndexerStale fire and 
 bridge-logs: ## Follow the logs of the deposit indexer, the withdrawal signer and payer, and the ledger's PostgreSQL
 	@$(KC) -n settled-bridge logs -f --tail 50 --prefix -l app.kubernetes.io/name --max-log-requests 10
 
-k8s-up: ## Start the devnet's local Kubernetes cluster (kind) with restricted Pod Security and default-deny networking everywhere
+k8s-up: ## Start the devnet's local Kubernetes cluster (kind): restricted Pod Security, default-deny networking, one internal registry, only signed images admitted
 	@scripts/k8s/k8s-up.sh
 
-k8s-check: ## Show the cluster refuses privileged and root pods and traffic no policy allows, and allows what one does
+k8s-check: ## Show the cluster refuses privileged and root pods, unsigned images and traffic no policy allows, and allows what one does
 	@scripts/k8s/k8s-check.sh
 
 k8s-l1-check: ## Show the L1 on Kubernetes passes l1-check, finalizes, takes a blob, runs unprivileged and survives losing every pod

@@ -1,0 +1,524 @@
+# Sigstore's policy-controller v0.15.1: the admission webhook that lets a pod into the
+# devnet's namespaces only if its image passes the ClusterImagePolicies
+# (image-policies.tmpl, applied by scripts/k8s/k8s-admission.sh with the devnet's key).
+# Rendered from its Helm chart policy-controller-0.10.8 (sha256
+# 71ecc9f1168dd7ad04b2f7456c2d492b5ca3e09a31883bb71f6369213ceeb814) with the chart's
+# defaults, then changed by hand:
+# - the image is v0.15.1 (the chart ships 0.13.1), pinned by digest; it is promoted into
+#   the internal registry and signed like every other image, and check-vuln checks its
+#   signature by the project's release workflow;
+# - --disable-tuf: it verifies with the devnet's key only, never Sigstore's public trust
+#   root, so it needs nothing from the internet;
+# - one replica, no PodDisruptionBudget, no anti-affinity: one node;
+# - the pod runs as the restricted Pod Security Standard asks and the repository's rules
+#   add (cmd/k8s-lint): non-root, the runtime's seccomp profile, no service variables;
+# - no-match-policy deny: an image no policy covers is refused;
+# - the post-delete Job that cleans up leases, its account and role are left out.
+# Its two CustomResourceDefinitions are in crds.yaml, outside the kustomization.
+# The webhook configurations carry no rules and no CA bundle: the controller sets both
+# when it starts, and kubectl apply keeps what it set. They apply to the namespaces
+# labelled policy.sigstore.dev/include=true (infra/k8s/base), and fail closed.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: policy-controller-webhook
+  namespace: cosign-system
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: webhook-certs
+  namespace: cosign-system
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-sigstore-keys
+  namespace: cosign-system
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-image-policies
+  namespace: cosign-system
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-policy-controller
+  namespace: cosign-system
+data:
+  no-match-policy: deny
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: policy-controller-webhook-logging
+  namespace: cosign-system
+data:
+  zap-logger-config: "{\n  \"level\": \"info\",\n  \"development\": false,\n  \"outputPaths\": [\"stdout\"],\n  \"errorOutputPaths\": [\"stderr\"],\n  \"encoding\": \"json\",\n  \"encoderConfig\": {\n \
+    \   \"timeKey\": \"ts\",\n    \"levelKey\": \"level\",\n    \"nameKey\": \"logger\",\n    \"callerKey\": \"caller\",\n    \"messageKey\": \"msg\",\n    \"stacktraceKey\": \"stacktrace\",\n    \"lineEnding\"\
+    : \"\",\n    \"levelEncoder\": \"\",\n    \"timeEncoder\": \"iso8601\",\n    \"durationEncoder\": \"\",\n    \"callerEncoder\": \"\"\n  }\n}"
+  loglevel.controller: info
+  loglevel.webhook: info
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: policy-controller-webhook
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingwebhookconfigurations
+  - mutatingwebhookconfigurations
+  verbs:
+  - list
+  - watch
+- apiGroups:
+  - admissionregistration.k8s.io
+  resources:
+  - validatingwebhookconfigurations
+  - mutatingwebhookconfigurations
+  verbs:
+  - get
+  - update
+  - delete
+  resourceNames:
+  - policy.sigstore.dev
+  - defaulting.clusterimagepolicy.sigstore.dev
+  - validating.clusterimagepolicy.sigstore.dev
+- apiGroups:
+  - ''
+  resources:
+  - namespaces
+  verbs:
+  - get
+  - list
+  resourceNames:
+  - cosign-system
+- apiGroups:
+  - ''
+  resources:
+  - namespaces/finalizers
+  verbs:
+  - update
+  resourceNames:
+  - cosign-system
+- apiGroups:
+  - ''
+  resources:
+  - serviceaccounts
+  - secrets
+  verbs:
+  - get
+- apiGroups:
+  - policy.sigstore.dev
+  resources:
+  - clusterimagepolicies
+  - clusterimagepolicies/status
+  verbs:
+  - get
+  - list
+  - update
+  - watch
+  - patch
+- apiGroups:
+  - apiextensions.k8s.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+  - list
+  - watch
+  - update
+- apiGroups:
+  - apiextensions.k8s.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+  - update
+  - list
+  resourceNames:
+  - trustroots.policy.sigstore.dev
+- apiGroups:
+  - policy.sigstore.dev
+  resources:
+  - trustroots
+  - trustroots/status
+  verbs:
+  - get
+  - list
+  - update
+  - watch
+  - patch
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: policy-controller-webhook
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: policy-controller-webhook
+subjects:
+- kind: ServiceAccount
+  name: policy-controller-webhook
+  namespace: cosign-system
+
+---
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: policy-controller-webhook
+  namespace: cosign-system
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  - secrets
+  verbs:
+  - get
+  - list
+  - update
+  - watch
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - list
+  - create
+  - update
+  - delete
+  - patch
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - config-image-policies
+  verbs:
+  - get
+  - list
+  - create
+  - update
+  - patch
+  - watch
+- apiGroups:
+  - ''
+  resources:
+  - configmaps
+  resourceNames:
+  - config-sigstore-keys
+  verbs:
+  - get
+  - list
+  - create
+  - update
+  - patch
+  - watch
+- apiGroups:
+  - policy.sigstore.dev
+  resources:
+  - trustroots
+  verbs:
+  - get
+  - list
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: policy-controller-webhook
+  namespace: cosign-system
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+subjects:
+- kind: ServiceAccount
+  name: policy-controller-webhook
+  namespace: cosign-system
+roleRef:
+  kind: Role
+  name: policy-controller-webhook
+  apiGroup: rbac.authorization.k8s.io
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: webhook
+  namespace: cosign-system
+spec:
+  type: ClusterIP
+  ports:
+  - name: https
+    port: 443
+    protocol: TCP
+    targetPort: https
+  selector:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: policy-controller-webhook-metrics
+  namespace: cosign-system
+spec:
+  type: ClusterIP
+  ports:
+  - name: metrics
+    port: 9090
+    protocol: TCP
+    targetPort: metrics
+  selector:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: policy-controller
+    app.kubernetes.io/instance: policy-controller
+    control-plane: policy-controller-webhook
+  name: policy-controller-webhook
+  namespace: cosign-system
+spec:
+  replicas: 1
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: policy-controller
+      app.kubernetes.io/instance: policy-controller
+      control-plane: policy-controller-webhook
+  template:
+    metadata:
+      labels:
+        control-plane: policy-controller-webhook
+        app.kubernetes.io/name: policy-controller
+        app.kubernetes.io/instance: policy-controller
+      annotations:
+        settled/service-account-token: it reads ClusterImagePolicies, its ConfigMaps and the pull secrets of the pods it admits, and keeps its webhook configurations and certificate
+    spec:
+      serviceAccountName: policy-controller-webhook
+      automountServiceAccountToken: true
+      containers:
+      - name: policy-controller-webhook
+        image: ghcr.io/sigstore/policy-controller/policy-controller:v0.15.1@sha256:0492bb264fb1d9bdc8e3f343ef542cc85b7dd7c7fd8d9524b453c2bd31a1d128
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: SYSTEM_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: CONFIG_LOGGING_NAME
+          value: policy-controller-webhook-logging
+        - name: CONFIG_OBSERVABILITY_NAME
+          value: policy-controller-webhook-observability
+        - name: METRICS_DOMAIN
+          value: sigstore.dev/policy
+        - name: WEBHOOK_NAME
+          value: webhook
+        - name: HOME
+          value: /home/nonroot
+        ports:
+        - containerPort: 8443
+          name: https
+          protocol: TCP
+        - containerPort: 9090
+          name: metrics
+          protocol: TCP
+        resources:
+          limits:
+            cpu: 200m
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        livenessProbe:
+          failureThreshold: 6
+          initialDelaySeconds: 30
+          periodSeconds: 1
+          httpGet:
+            port: 8443
+            scheme: HTTPS
+            path: /healthz
+            httpHeaders:
+            - name: k-kubelet-probe
+              value: webhook
+        readinessProbe:
+          failureThreshold: 6
+          initialDelaySeconds: 20
+          periodSeconds: 1
+          httpGet:
+            port: 8443
+            scheme: HTTPS
+            path: /readyz
+            httpHeaders:
+            - name: k-kubelet-probe
+              value: webhook
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsUser: 1000
+        volumeMounts:
+        - mountPath: /home/nonroot
+          name: writable-home-dir
+        args:
+        - --disable-tuf
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - emptyDir: {}
+        name: writable-home-dir
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: defaulting.clusterimagepolicy.sigstore.dev
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook
+      namespace: cosign-system
+  failurePolicy: Fail
+  matchPolicy: Equivalent
+  name: defaulting.clusterimagepolicy.sigstore.dev
+  sideEffects: None
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: policy.sigstore.dev
+webhooks:
+- name: policy.sigstore.dev
+  namespaceSelector:
+    matchExpressions:
+    - key: policy.sigstore.dev/include
+      operator: In
+      values:
+      - 'true'
+  admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook
+      namespace: cosign-system
+  failurePolicy: Fail
+  sideEffects: None
+  reinvocationPolicy: IfNeeded
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: validating.clusterimagepolicy.sigstore.dev
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook
+      namespace: cosign-system
+  failurePolicy: Fail
+  matchPolicy: Equivalent
+  name: validating.clusterimagepolicy.sigstore.dev
+  sideEffects: None
+
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: policy.sigstore.dev
+webhooks:
+- name: policy.sigstore.dev
+  namespaceSelector:
+    matchExpressions:
+    - key: policy.sigstore.dev/include
+      operator: In
+      values:
+      - 'true'
+  admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: webhook
+      namespace: cosign-system
+  failurePolicy: Fail
+  sideEffects: None

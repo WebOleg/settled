@@ -23,7 +23,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: withdrawal-payer
-          image: settled-registry-local:5000/withdrawal-payer
+          image: 10.250.0.3:5000/withdrawal-payer
           args:
             - -rpc=http://op-reth.settled-l2.svc.cluster.local:8545
             - -record=/vault/deployment.json

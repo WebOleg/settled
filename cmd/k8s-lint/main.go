@@ -4,9 +4,11 @@
 // from a policy that denies all traffic; every workload runs as the restricted standard
 // asks and more, with its image pinned by digest, a read-only root file system, no
 // service account token unless it says why, no variables for the namespace's services,
-// resources requested and limited, and an image from a registry the cluster's caches
-// front (-registries; scripts/k8s/registry.sh), since the cluster pulls nothing else. It reads
-// the manifests on stdin and prints each breach; it fails if there is one.
+// resources requested and limited, and an image from a registry it allows (-registries;
+// scripts/k8s/registry.sh): in the manifests, one a cache of the cluster fronts or the
+// internal registry; as applied, the internal registry only, the one the cluster pulls
+// from (scripts/lib/k8s.sh, k8s_render). It reads the manifests on stdin and prints each
+// breach; it fails if there is one.
 package main
 
 import (
@@ -96,7 +98,7 @@ type container struct {
 	} `yaml:"resources"`
 }
 
-// registries are the registries the cluster's caches front, from -registries.
+// registries are the registries an image may come from, from -registries.
 var registries = map[string]bool{}
 
 // builtHere is the registry of the images built here, from -built-here: a manifest names
@@ -105,7 +107,7 @@ var registries = map[string]bool{}
 var builtHere string
 
 func main() {
-	list := flag.String("registries", "docker.io", "the registries the cluster's caches front, comma-separated")
+	list := flag.String("registries", "docker.io", "the registries an image may come from, comma-separated")
 	flag.StringVar(&builtHere, "built-here", "", "the registry of the images built here, which may be named without a digest")
 	flag.Parse()
 	for _, r := range strings.Split(*list, ",") {
@@ -262,7 +264,7 @@ func workload(t podTemplate) []string {
 			b = append(b, fmt.Sprintf("container %s: image %s is not pinned by digest", c.Name, c.Image))
 		}
 		if r := registry(c.Image); !registries[r] {
-			b = append(b, fmt.Sprintf("container %s: image %s is from %s, which no cache of the cluster fronts", c.Name, c.Image, r))
+			b = append(b, fmt.Sprintf("container %s: image %s is from %s, which is not one the cluster may pull from", c.Name, c.Image, r))
 		}
 		sc := c.SecurityContext
 		if sc.Privileged {

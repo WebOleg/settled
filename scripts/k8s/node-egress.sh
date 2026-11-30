@@ -2,7 +2,7 @@
 # Sourced by k8s-up.sh. node_egress_close installs infra/k8s/node/settled-egress.sh and its
 # systemd unit on each node of the cluster, enables it, and runs it now: the node
 # refuses what leaves it for a public address, from now on and after every restart of
-# the node. It pulls through the cache on settled-egress, a private address.
+# the node. It pulls from the internal registry on settled-egress, a private address.
 
 node_egress_close() {
   local node

@@ -27,7 +27,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: kms-dev
-          image: settled-registry-local:5000/kms-dev
+          image: 10.250.0.3:5000/kms-dev
           args:
             - -listen=:4599
             - -metrics=:9113

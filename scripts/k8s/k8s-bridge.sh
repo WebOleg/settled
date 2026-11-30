@@ -3,8 +3,9 @@
 # passwords, kms-dev's access keys (bridge-init.sh) and the signer's TLS certificates
 # (cmd/signer-tls) in .devnet/bridge, loads each as a Secret of the one workload that
 # reads it, builds kms-dev, the deposit indexer, the withdrawal signer and payer on the
-# builder behind the egress proxy and pushes them to the cluster's registry, applies the
-# manifests with those images pinned by digest, migrates the ledger (cmd/ledger-migrate,
+# builder behind the egress proxy and pushes them to the cluster's internal registry,
+# applies the manifests with those images signed and pinned by digest and the others
+# promoted (scripts/lib/supply.sh), migrates the ledger (cmd/ledger-migrate,
 # on 127.0.0.1:15432), deploys the vault on a new L2 (scripts/contracts/vault-deploy.sh,
 # after a deposit that pays for it) and gives the payer its key in kms-dev with the
 # operator role, keeps the vault's
@@ -16,8 +17,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
-# shellcheck source=scripts/k8s/registry.sh
-. scripts/k8s/registry.sh
+# shellcheck source=scripts/lib/supply.sh
+. scripts/lib/supply.sh
 k8s_tools
 ns=settled-bridge
 made_by="settled/made-by=k8s-bridge"
@@ -51,8 +52,8 @@ for image in kms-dev deposit-indexer withdrawal-signer withdrawal-payer; do
   pins+=("$image=$digest")
   echo "k8s-bridge: built $image, ${digest:0:19}…"
 done
-rendered="$(k8s_pin_built infra/k8s/bridge "${pins[@]}")" || fail "the bridge's manifests, pinned, do not hold to the rules"
-kc apply -f - >/dev/null <<<"$rendered"
+rendered="$(k8s_render infra/k8s/bridge "${pins[@]}")" || fail "the bridge's manifests, for the internal registry, do not hold to the rules"
+k8s_apply "$rendered"
 k8s_rollout "$ns" 300s postgres kms-dev || fail "the ledger or kms-dev is not ready"
 # Ready in the cluster is not yet reachable here: the node port follows the pod's
 # endpoint a moment later, and until then this machine's connection is reset. Each is

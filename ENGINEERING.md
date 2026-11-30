@@ -63,8 +63,15 @@ exist.
   that has expired or that no finding needs fails too. CI runs it again every day
   ([.github/workflows/vuln.yml](.github/workflows/vuln.yml)).
 - An image whose maker signs it is checked against that maker's identity in the
-  Sigstore transparency log: Trivy's and Foundry's release workflows on the image's tag,
-  and distroless' Google account. Trivy runs only after its own signature is checked.
+  Sigstore transparency log: Trivy's, Foundry's and policy-controller's release
+  workflows on the image's tag, and distroless' Google account; an OP Stack image
+  against its SLSA provenance from its release tag. Trivy runs only after its own
+  signature is checked.
+- The cluster runs only images signed by the devnet's key, from its internal registry:
+  the images built here with their SBOM and build provenance, every other image
+  promoted there after its maker's check, with an attestation of where it came from.
+  Its admission webhook refuses anything else and fails closed
+  ([docs/design/kubernetes.md](docs/design/kubernetes.md)).
 - A container that must reach the internet (Trivy, the cluster's registry cache, the
   builder of every image built here) sits on a Docker network with no way out and goes
   through the egress proxy, which knows it by its role, lets the role through only to

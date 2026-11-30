@@ -3,17 +3,11 @@
 # - govulncheck, pinned in tools/go.mod, on the module and on the tools tools/go.mod
 #   builds: fails on any known vulnerability that has a fix, called or not, since a
 #   binary holds every module the build selects.
-# - The makers' signatures: an image whose maker signs it with cosign (signers below)
-#   must carry a signature by that maker's identity, checked by cosign, pinned in
-#   tools/go.mod, against the Sigstore transparency log. Trivy's own image is one of
-#   them, so Trivy runs only after its release workflow is shown to have signed it.
-# - The OP Stack's images (us-docker.pkg.dev/oplabs-tools-artifacts/images/op-*) carry
-#   a signed SLSA provenance instead: each must be shown, by cosign, built and signed by
-#   the image workflows of ethereum-optimism/factory at a commit, called from
-#   ethereum-optimism/optimism at the release tag of that image and version (for
-#   op-node v1.21.0, refs/tags/op-node/v1.21.0), both in the signing certificate and in
-#   the provenance it signs. An image built from a branch, another tag or another
-#   repository fails.
+# - The makers: an image whose maker signs it with cosign must carry a signature by
+#   that maker's identity, and the OP Stack's images a signed SLSA provenance from their
+#   release tag, checked by cosign, pinned in tools/go.mod, against the Sigstore
+#   transparency log (scripts/lib/makers.sh). Trivy's own image is one of them, so
+#   Trivy runs only after its release workflow is shown to have signed it.
 # - Trivy, in its image pinned by digest, with no Docker socket, a read-only root and no
 #   capabilities; it pulls each image from its registry itself, on a network with no way
 #   out but the egress proxy (scripts/lib/egress.sh), as the role trivy, which may reach
@@ -36,16 +30,12 @@ export GOTOOLCHAIN=local
 . scripts/lib/tools.sh
 # shellcheck source=scripts/lib/egress.sh
 . scripts/lib/egress.sh
+# shellcheck source=scripts/lib/makers.sh
+. scripts/lib/makers.sh
 
 trivy_image="docker.io/aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
 trivy_dbs="mirror.gcr.io/aquasec/trivy-db:2 ghcr.io/aquasecurity/trivy-db:2"
 exceptions="security/vuln-exceptions.json"
-github_oidc="https://token.actions.githubusercontent.com"
-# <image name without tag> <identity, {tag} for the image's tag> <OIDC issuer>
-signers="docker.io/aquasec/trivy https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v{tag} $github_oidc
-gcr.io/distroless/static-debian12 keyless@distroless.iam.gserviceaccount.com https://accounts.google.com
-ghcr.io/foundry-rs/foundry https://github.com/foundry-rs/foundry/.github/workflows/docker-publish.yml@refs/tags/{tag} $github_oidc"
-transient='unexpected EOF|connection reset|connection refused|timeout|TLS handshake|broken pipe|no such host|temporary failure|i/o timeout| 50[234] '
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -59,7 +49,7 @@ retry() {
   shift 2
   for n in 1 2 3; do
     if "$@" >"$out" 2>"$work/err"; then return 0; fi
-    grep -qiE "$transient" "$work/err" || break
+    grep -qiE "$makers_transient" "$work/err" || break
     [ "$n" = 3 ] || sleep $((n * 10))
   done
   echo "check-vuln: $what failed:"
@@ -89,61 +79,27 @@ govulncheck "the tools of tools/go.mod" -C tools $(go -C tools list tool)
 
 # Every image pinned in a tracked file, and Trivy's own, named here whatever git tracks.
 pins="$({ git grep -hoE '[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- '*.yaml' '*.yml' '*.sh' 'Makefile' '*Dockerfile'; echo "$trivy_image"; } | sort -u)"
-# full <reference>: the reference with its registry, as cosign and Trivy name it.
-full() {
-  case "${1%%/*}" in
-    *.*|*:*) [ "${1%%/*}" != "$1" ] && { echo "$1"; return; } ;;
-  esac
-  case "$1" in */*) echo "docker.io/$1" ;; *) echo "docker.io/library/$1" ;; esac
-}
+full() { makers_full "$1"; }
 
 signed=0
 trivy_signed=0
-while read -r name identity issuer; do
-  [ -n "$name" ] || continue
-  while IFS= read -r ref; do
-    [ -n "$ref" ] || continue
-    f="$(full "$ref")"
-    case "$f" in "$name":*) ;; *) continue ;; esac
-    tag="${f#"$name":}"
-    tag="${tag%@sha256:*}"
-    id="${identity//\{tag\}/$tag}"
-    if retry "the signature of $f" "$work/sig.json" "$TOOLS_BIN/cosign" verify \
-        --certificate-identity "$id" --certificate-oidc-issuer "$issuer" "$f"; then
-      signed=$((signed + 1))
-      [ "$f" = "$trivy_image" ] && trivy_signed=1
-    else
-      finding "$name:$tag is not signed by $id"
-    fi
-  done <<<"$pins"
-done <<<"$signers"
-echo "signatures       $signed pinned images signed by their makers' identity, checked against the transparency log"
-op_repo="us-docker.pkg.dev/oplabs-tools-artifacts/images"
-op_factory='^https://github\.com/ethereum-optimism/factory/\.github/workflows/(build-images|apko-publish)\.yaml@[0-9a-f]{40}$'
 op_signed=0
 op_pinned=0
 while IFS= read -r ref; do
+  [ -n "$ref" ] || continue
   f="$(full "$ref")"
-  case "$f" in "$op_repo"/op-*) ;; *) continue ;; esac
-  op_pinned=$((op_pinned + 1))
-  component="${f#"$op_repo"/}"
-  component="${component%%:*}"
-  tag="${f#*:}"
-  tag="${tag%@sha256:*}"
-  want="refs/tags/$component/$tag"
-  if ! retry "the provenance of $f" "$work/prov.json" "$TOOLS_BIN/cosign" verify-attestation --type slsaprovenance1 \
-      --certificate-identity-regexp "$op_factory" --certificate-oidc-issuer "$github_oidc" \
-      --certificate-github-workflow-repository ethereum-optimism/optimism --certificate-github-workflow-ref "$want" "$f"; then
-    finding "$component:$tag has no provenance signed by ethereum-optimism/factory for $want"
+  case "$f" in "$makers_op_repo"/op-*) op_pinned=$((op_pinned + 1)) ;; esac
+  if ! makers_verify "$f" "$work"; then
+    finding "$MAKERS_ERROR"
     continue
   fi
-  src="$(jq -rs 'first | .payload | @base64d | fromjson | .predicate.buildDefinition.externalParameters.workflow | "\(.repository) \(.ref)"' "$work/prov.json")"
-  if [ "$src" = "https://github.com/ethereum-optimism/optimism $want" ]; then
-    op_signed=$((op_signed + 1))
-  else
-    finding "$component:$tag: its provenance names $src, not ethereum-optimism/optimism at $want"
-  fi
+  case "$MAKERS_KIND" in
+    signed) signed=$((signed + 1)) ;;
+    provenance) op_signed=$((op_signed + 1)) ;;
+  esac
+  if [ "$MAKERS_KIND" = signed ] && [ "$f" = "$trivy_image" ]; then trivy_signed=1; fi
 done <<<"$pins"
+echo "signatures       $signed pinned images signed by their makers' identity, checked against the transparency log"
 echo "provenance       $op_signed of $op_pinned OP Stack images built by ethereum-optimism/factory from their release tag"
 [ "$trivy_signed" = 1 ] || { echo "check-vuln: Trivy's image is not shown signed by its release workflow; it is not run"; exit 1; }
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

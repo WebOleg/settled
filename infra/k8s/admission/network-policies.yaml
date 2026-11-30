@@ -1,0 +1,66 @@
+# The webhook's connections, and no others: the API server calls it on 8443, and it
+# calls the API server and the internal registry, where it reads each image's
+# signatures and attestations. The API server runs on the node's own network, outside
+# any namespace, so neither end can be named by a selector: the port is the rule. A
+# Service's address is translated before a policy sees it, so the API server is allowed
+# both on its Service port and on the node's.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: cosign-system
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: cosign-system
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: webhook-from-api-server
+  namespace: cosign-system
+spec:
+  podSelector:
+    matchLabels: {control-plane: policy-controller-webhook}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: 8443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: webhook-to-api-server-and-registry
+  namespace: cosign-system
+spec:
+  podSelector:
+    matchLabels: {control-plane: policy-controller-webhook}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
+    - to:
+        - ipBlock: {cidr: 10.250.0.3/32}
+      ports:
+        - {protocol: TCP, port: 5000}

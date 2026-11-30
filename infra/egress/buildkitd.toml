@@ -1,7 +1,7 @@
-# The builder's BuildKit configuration (scripts/lib/egress.sh). The cluster's registry
-# of images built here, settled-registry-local, is on the builder's own closed network
-# and speaks plain HTTP, as kind's local registry does; the builder pushes to it
-# directly, not through the egress proxy (NO_PROXY in egress.sh). No other registry is
-# named, so every other one is reached over HTTPS through the proxy.
-[registry."settled-registry-local:5000"]
+# The builder's BuildKit configuration (scripts/lib/egress.sh). The cluster's internal
+# registry, 10.250.0.3:5000, is on the builder's own closed network and speaks plain
+# HTTP, as kind's local registry does; the builder pushes to it directly, not through
+# the egress proxy (NO_PROXY in egress.sh). No other registry is named, so every other
+# one is reached over HTTPS through the proxy.
+[registry."10.250.0.3:5000"]
   http = true

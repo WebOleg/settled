@@ -1,6 +1,7 @@
 # The devnet's namespaces, one per part. Each enforces the
 # restricted Pod Security Standard, pinned to the cluster's version, and audits and
-# warns on it.
+# warns on it, and admits only images that pass the ClusterImagePolicies
+# (policy.sigstore.dev/include; infra/k8s/admission).
 ---
 apiVersion: v1
 kind: Namespace
@@ -15,6 +16,7 @@ metadata:
     pod-security.kubernetes.io/audit-version: v1.37
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: v1.37
+    policy.sigstore.dev/include: "true"
 ---
 apiVersion: v1
 kind: Namespace
@@ -29,6 +31,7 @@ metadata:
     pod-security.kubernetes.io/audit-version: v1.37
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: v1.37
+    policy.sigstore.dev/include: "true"
 ---
 apiVersion: v1
 kind: Namespace
@@ -43,6 +46,7 @@ metadata:
     pod-security.kubernetes.io/audit-version: v1.37
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: v1.37
+    policy.sigstore.dev/include: "true"
 ---
 apiVersion: v1
 kind: Namespace
@@ -57,3 +61,4 @@ metadata:
     pod-security.kubernetes.io/audit-version: v1.37
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: v1.37
+    policy.sigstore.dev/include: "true"

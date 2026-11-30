@@ -39,8 +39,9 @@ devnet's containers that need it.
   image in a container of its own on the closed network at the builder role's address,
   started by `egress.sh`, which buildx reaches through `docker exec` (its remote
   driver), with no port (`egress_build_image`; `egress_push_image` pushes what
-  `make bridge-up` and `make obs-up` build to the cluster's registry of images built
-  here, `settled-registry-local`, which the builder reaches directly on the closed
+  `make bridge-up` and `make obs-up` build, with BuildKit's SBOM and provenance, to
+  the cluster's internal registry, `settled-registry-local` at 10.250.0.3, which has no
+  role and never goes out, and which the builder reaches directly on the closed
   network, as its configuration names it, [buildkitd.toml](../../infra/egress/buildkitd.toml)). Each RUN step is given the proxy's address and has no other
   way out, so a step that fetches Go modules or Python packages goes through the proxy
   as the role `builder`. `make check-images` fails on an image built anywhere else.
@@ -65,8 +66,9 @@ devnet's containers that need it.
 |---|---|---|---|
 | `builder` | 10.250.0.10 | BuildKit, the builder of every image built here | base images, Go modules and Python packages, for every step of a build |
 | `trivy` | 10.250.0.11 | Trivy (`make check-vuln`) | its vulnerability database, and each image it scans, from the image's registry |
-| `registry-cache` | 10.250.0.12 | `settled-registry`, the cluster's pull-through cache | Docker Hub's images for the cluster ([kubernetes.md](kubernetes.md)) |
+| `registry-cache` | 10.250.0.12 | `settled-registry`, the cluster's pull-through cache | Docker Hub's images, promoted from it into the cluster's internal registry ([kubernetes.md](kubernetes.md)) |
 | `registry-cache-gar` | 10.250.0.13 | `settled-registry-gar`, the cluster's cache of Google's Artifact Registry | the OP Stack's images, from `us-docker.pkg.dev` only |
+| `registry-cache-ghcr` | 10.250.0.14 | `settled-registry-ghcr`, the cluster's cache of GitHub's registry | policy-controller's image, from `ghcr.io` and the host it sends blobs from |
 
 ## How the lists were made
 
@@ -99,7 +101,7 @@ of its run by role and fails on any refused connection.
 | A container on the network gets out only through the proxy | `make check-vuln` (Trivy runs there) and the step that brought the proxy in: Trivy without the proxy could not reach its database |
 | Each role reaches only its own hosts | the step that brought the proxy in: the cache was refused Trivy's database host, and Trivy an image on quay.io |
 | A client with no role is refused | the step that brought the proxy in, and `internal/egressrole`'s tests |
-| The cache pulls through the proxy | `make k8s-up`, then a pull on the node |
+| The caches pull through the proxy | `make up`: every third-party image is promoted from its cache |
 | Every image built here is built behind the proxy | `make check-vuln` builds the images it scans there; a RUN step that asked for a host off the builder's list was refused; `make check-images` |
 | The builder cannot take another address | the step that made it rootless: changing or adding an address was refused |
 

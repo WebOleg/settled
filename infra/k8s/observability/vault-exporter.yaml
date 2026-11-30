@@ -22,7 +22,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: vault-exporter
-          image: settled-registry-local:5000/vault-exporter
+          image: 10.250.0.3:5000/vault-exporter
           args:
             - -rpc=http://verifier-op-reth.settled-l2.svc.cluster.local:8545
             - -record=/vault/deployment.json

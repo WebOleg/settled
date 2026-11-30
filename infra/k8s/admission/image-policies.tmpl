@@ -1,0 +1,63 @@
+# The ClusterImagePolicies policy-controller enforces in the namespaces labelled
+# policy.sigstore.dev/include=true. Every policy that matches an image must pass, and an
+# image no policy matches is refused (no-match-policy deny). The cluster's node pulls
+# only from the internal registry, 10.250.0.3:5000, so every image a pod names is there:
+# - signed: every image in it carries a signature by the devnet's key;
+# - built-here: an image built here (one path segment, 10.250.0.3:5000/<name>) also
+#   carries BuildKit's SBOM (SPDX) and SLSA provenance of its build, as attestations
+#   signed by that key;
+# - promoted: an image from Docker Hub, Google's Artifact Registry or GitHub's
+#   (10.250.0.3:5000/<registry>/<path>) also carries the attestation of its promotion,
+#   signed by that key, which names the reference and digest it was copied from.
+# The key is the devnet's, made on each machine (.devnet/signing); scripts/k8s/k8s-admission.sh
+# puts its public key in place of @DEVNET_KEY@. It signs in cosign's classic format and
+# writes nothing to a transparency log, so no authority names one.
+---
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: signed
+spec:
+  images:
+    - glob: "10.250.0.3:5000/**"
+  authorities:
+    - name: devnet
+      key:
+        data: |
+@DEVNET_KEY@
+---
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: built-here
+spec:
+  images:
+    - glob: "10.250.0.3:5000/*"
+  authorities:
+    - name: devnet
+      key:
+        data: |
+@DEVNET_KEY@
+      attestations:
+        - name: sbom
+          predicateType: "https://spdx.dev/Document"
+        - name: provenance
+          predicateType: "https://slsa.dev/provenance/v1"
+---
+apiVersion: policy.sigstore.dev/v1beta1
+kind: ClusterImagePolicy
+metadata:
+  name: promoted
+spec:
+  images:
+    - glob: "10.250.0.3:5000/docker.io/**"
+    - glob: "10.250.0.3:5000/us-docker.pkg.dev/**"
+    - glob: "10.250.0.3:5000/ghcr.io/**"
+  authorities:
+    - name: devnet
+      key:
+        data: |
+@DEVNET_KEY@
+      attestations:
+        - name: promotion
+          predicateType: "https://github.com/WebOleg/settled/promotion/v1"

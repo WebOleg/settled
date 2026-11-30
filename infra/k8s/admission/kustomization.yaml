@@ -1,0 +1,11 @@
+# Admission (scripts/k8s/k8s-admission.sh): Sigstore's policy-controller in its own
+# namespace, cosign-system, with the network policies it needs. Its resource definitions
+# are in crds.yaml, which the script applies first. The ClusterImagePolicies
+# it enforces are not here: they carry the devnet's public key, made on each machine,
+# and are applied from image-policies.tmpl once the webhook answers.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - network-policies.yaml
+  - policy-controller.yaml
