@@ -33,12 +33,17 @@ if ! kc -n "$ns" rollout status deployment/policy-controller-webhook --timeout=3
   kc -n "$ns" logs deployment/policy-controller-webhook --tail=30 || true
   fail "policy-controller is not ready"
 fi
-# The controller gives the webhook configurations their rules and CA bundle once it
-# runs; until then they check nothing.
+# The controller gives each of its four webhook configurations its rules and CA bundle
+# once it runs, one after another; until then a webhook checks nothing, or its caller
+# cannot trust it.
+webhooks_set() {
+  { kc get mutatingwebhookconfiguration defaulting.clusterimagepolicy.sigstore.dev policy.sigstore.dev -o json
+    kc get validatingwebhookconfiguration validating.clusterimagepolicy.sigstore.dev policy.sigstore.dev -o json; } \
+    | jq -s -r '[.[].items[].webhooks[] | ((.rules // []) | length > 0) and ((.clientConfig.caBundle // "") != "")] | (length == 4 and all)'
+}
 n=0
-until [ "$(kc get validatingwebhookconfiguration policy.sigstore.dev -o json \
-  | jq -r '[.webhooks[] | ((.rules // []) | length > 0) and ((.clientConfig.caBundle // "") != "")] | all')" = true ]; do
-  n=$((n + 2)); [ "$n" -lt 180 ] || fail "policy-controller has not set its webhook's rules and CA bundle"
+until [ "$(webhooks_set 2>/dev/null)" = true ]; do
+  n=$((n + 2)); [ "$n" -lt 180 ] || fail "policy-controller has not set the rules and CA bundle of its four webhooks"
   sleep 2
 done
 
@@ -47,7 +52,15 @@ done
 policies="$(while IFS= read -r line; do
   if [ "$line" = "@DEVNET_KEY@" ]; then sed 's/^/          /' "$supply_dir/cosign.pub"; else printf '%s\n' "$line"; fi
 done <infra/k8s/admission/image-policies.tmpl)"
-out="$(kc apply --dry-run=server -f - 2>&1 <<<"$policies")" || fail "the image policies are refused: $out"
+# The API server may still be reaching a webhook it was just given a CA bundle for: a
+# call that does not get through is tried again for a minute. A refusal by the webhook
+# fails at once.
+n=0
+until out="$(kc apply --dry-run=server -f - 2>&1 <<<"$policies")"; do
+  case "$out" in *'failed calling webhook'*) ;; *) fail "the image policies are refused: $out" ;; esac
+  n=$((n + 3)); [ "$n" -lt 60 ] || fail "the API server could not reach policy-controller's webhook for a minute: $(printf '%s' "$out" | tail -1)"
+  sleep 3
+done
 kc apply -f - >/dev/null <<<"$policies"
 # The controller compiles each policy into its ConfigMap, which the webhook reads.
 n=0
