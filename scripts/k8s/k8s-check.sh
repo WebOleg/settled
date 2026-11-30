@@ -15,8 +15,8 @@ cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
 fail() { echo "k8s-check: FAIL: $*"; exit 1; }
-image="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/bridge/compose.yaml)"
-[ -n "$image" ] || fail "no pinned PostgreSQL image in infra/bridge/compose.yaml"
+image="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/bridge/postgres.yaml)"
+[ -n "$image" ] || fail "no pinned PostgreSQL image in infra/k8s/bridge/postgres.yaml"
 probe_ns="settled-psa-probe"
 cleanup() {
   kc -n settled-bridge delete pod,service,networkpolicy -l settled/probe=k8s-check --ignore-not-found --wait=false >/dev/null 2>&1 || true

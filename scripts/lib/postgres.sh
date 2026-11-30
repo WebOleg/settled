@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by the checks that need a throwaway PostgreSQL. start_postgres runs one in
-# the image the devnet's ledger runs (infra/bridge/compose.yaml) as container $1, on a
+# the image the devnet's ledger runs (infra/k8s/bridge/postgres.yaml) as container $1, on a
 # random local port, with a random admin password that reaches the container through a
 # file readable by the owner only and is never printed, and waits until it takes
 # connections over TCP. It sets PG_PORT and PG_PASSWORD; the caller removes the
@@ -8,8 +8,8 @@
 
 start_postgres() {
   local name="$1" envfile image
-  image="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/bridge/compose.yaml)"
-  [ "$(printf '%s\n' "$image" | grep -c .)" = 1 ] || { echo "postgres: no single pinned PostgreSQL image in infra/bridge/compose.yaml"; return 1; }
+  image="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/bridge/postgres.yaml)"
+  [ "$(printf '%s\n' "$image" | grep -c .)" = 1 ] || { echo "postgres: no single pinned PostgreSQL image in infra/k8s/bridge/postgres.yaml"; return 1; }
   # shellcheck disable=SC2034 # PG_PASSWORD and PG_PORT are for the caller
   PG_PASSWORD="$(openssl rand -hex 24)"
   envfile="$(mktemp)"

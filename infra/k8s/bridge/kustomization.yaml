@@ -1,0 +1,16 @@
+# The bridge on Kubernetes: the ledger's PostgreSQL, kms-dev, the deposit indexer, the
+# withdrawal signer and payer, each a StatefulSet of one replica, and a policy per
+# connection. scripts/k8s/k8s-bridge.sh makes the Secrets and the ConfigMap they read
+# and pins the images built here by the digests it pushed them with.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: settled-bridge
+labels:
+  - pairs: {app.kubernetes.io/part-of: settled-bridge}
+resources:
+  - postgres.yaml
+  - kms-dev.yaml
+  - deposit-indexer.yaml
+  - withdrawal-signer.yaml
+  - withdrawal-payer.yaml
+  - network-policies.yaml

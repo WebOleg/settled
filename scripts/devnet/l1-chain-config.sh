@@ -5,7 +5,7 @@
 # example terminalTotalDifficultyPassed). Only the fields of go-ethereum's ChainConfig
 # at commit 3dee18e7108c, the version op-node v1.21.0 is built on, are kept; each one
 # dropped is named on stderr. Recheck this list when op-node is upgraded. Used by
-# l2-init.sh (compose) and scripts/k8s/k8s-l2.sh (the cluster).
+# scripts/k8s/k8s-l2.sh.
 set -euo pipefail
 
 genesis="${1:?usage: l1-chain-config.sh <L1 genesis.json>}"

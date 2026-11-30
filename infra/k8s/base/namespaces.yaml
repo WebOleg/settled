@@ -1,4 +1,4 @@
-# The devnet's namespaces, one per part, as the compose projects are. Each enforces the
+# The devnet's namespaces, one per part. Each enforces the
 # restricted Pod Security Standard, pinned to the cluster's version, and audits and
 # warns on it.
 ---

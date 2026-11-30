@@ -1,0 +1,116 @@
+# Observability's connections, on top of the namespace's default deny: Prometheus out to
+# every metrics port of the devnet (each part's side lets it in) and to Alertmanager,
+# Grafana to Prometheus, the vault exporter out to the L2's verifier, and this machine
+# in to Prometheus, Alertmanager and Grafana through their node ports.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 6060}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 5054}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: validator}}}]
+      ports: [{protocol: TCP, port: 5064}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 9001}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 9001}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 7300}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 7300}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}}]
+      ports: [{protocol: TCP, port: 7300}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-proposer}}}]
+      ports: [{protocol: TCP, port: 7300}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: deposit-indexer}}}]
+      ports: [{protocol: TCP, port: 9110}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}}]
+      ports: [{protocol: TCP, port: 9111}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}}]
+      ports: [{protocol: TCP, port: 9112}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: kms-dev}}}]
+      ports: [{protocol: TCP, port: 9113}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: vault-exporter}}}]
+      ports: [{protocol: TCP, port: 9100}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: alertmanager}}}]
+      ports: [{protocol: TCP, port: 9093}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}}]
+      ports: [{protocol: TCP, port: 9090}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: alertmanager}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9093}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 9093}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+  policyTypes: [Ingress]
+  ingress:
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vault-exporter-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: vault-exporter}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vault-exporter-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: vault-exporter}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9100}]

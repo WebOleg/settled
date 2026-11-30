@@ -25,6 +25,8 @@ export egress_network egress_proxy
 # role's address; buildx reaches it through docker exec.
 egress_builder="settled-builder"
 egress_buildkitd="settled-buildkitd"
+# The cluster's registry of images built here (scripts/k8s/registry.sh), on settled-egress.
+egress_local_registry="settled-registry-local"
 buildkit_image="docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"
 
 # egress_tag: the proxy's image tag, from everything it is built from and this
@@ -131,9 +133,11 @@ egress_opts() {
 # (Docker's default profile with that user namespace and its mounts allowed), which must
 # be loaded first; the masked system paths stay as Docker sets them. buildx reaches it
 # through docker exec (the remote driver), with no port; the proxy is in its environment
-# for the base images it pulls, and egress_build_image passes it to each RUN step.
+# for the base images it pulls, and egress_build_image passes it to each RUN step. Its
+# configuration (infra/egress/buildkitd.toml) names the cluster's registry of images
+# built here, which it reaches directly on the closed network (NO_PROXY).
 egress_builder_up() {
-  local addr state holder n apparmor="" profile=()
+  local addr state holder n apparmor="" profile=() config
   egress_up || return 1
   if docker info -f '{{json .SecurityOptions}}' | grep -q '"name=apparmor"'; then
     apparmor="settled-buildkitd"
@@ -147,15 +151,19 @@ egress_builder_up() {
     && [ "$(docker buildx inspect "$egress_builder" | awk '$1 == "Driver:" { print $2; exit }')" != remote ]; then
     docker buildx rm -f "$egress_builder" >/dev/null || { echo "egress: could not remove the builder $egress_builder" >&2; return 1; }
   fi
-  state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{with index .NetworkSettings.Networks \"$egress_network\"}}{{.IPAddress}}{{end}} {{.AppArmorProfile}}" "$egress_buildkitd" 2>/dev/null || true)"
-  if [ "$state" != "true $buildkit_image $addr $apparmor" ]; then
+  config="$(shasum -a 256 <"$egress_root/infra/egress/buildkitd.toml" | cut -c1-12)"
+  state="$(docker inspect -f "{{.State.Running}} {{.Config.Image}} {{with index .NetworkSettings.Networks \"$egress_network\"}}{{.IPAddress}}{{end}} {{index .Config.Labels \"settled.buildkitd\"}} {{.AppArmorProfile}}" "$egress_buildkitd" 2>/dev/null || true)"
+  if [ "$state" != "true $buildkit_image $addr $config $apparmor" ]; then
     docker rm -f "$egress_buildkitd" >/dev/null 2>&1 || true
     # Any other container at the builder's address would take its role: it stops here.
     holder="$(docker network inspect -f "{{range \$id, \$c := .Containers}}{{if eq \$c.IPv4Address \"$addr/24\"}}{{\$c.Name}}{{end}}{{end}}" "$egress_network")" || return 1
     [ -z "$holder" ] || { echo "egress: $holder holds the builder's address $addr on $egress_network" >&2; return 1; }
     docker run -d --name "$egress_buildkitd" --restart unless-stopped --network "$egress_network" --ip "$addr" \
-      --security-opt seccomp=unconfined "${profile[@]}" --cap-drop NET_ADMIN --cap-drop NET_RAW \
+      --label "settled.buildkitd=$config" \
+      --security-opt seccomp=unconfined ${profile[@]+"${profile[@]}"} --cap-drop NET_ADMIN --cap-drop NET_RAW \
       -e "HTTPS_PROXY=$egress_proxy" -e "HTTP_PROXY=$egress_proxy" -e "https_proxy=$egress_proxy" -e "http_proxy=$egress_proxy" \
+      -e "NO_PROXY=$egress_local_registry" -e "no_proxy=$egress_local_registry" \
+      -v "$egress_root/infra/egress/buildkitd.toml:/home/user/.config/buildkit/buildkitd.toml:ro" \
       "$buildkit_image" --oci-worker-no-process-sandbox >/dev/null || {
       echo "egress: the builder did not start" >&2
       [ -z "$apparmor" ] || echo "egress: its AppArmor profile is loaded with: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor" >&2
@@ -187,6 +195,29 @@ egress_build_image() {
   docker buildx build --builder "$egress_builder" --load -q \
     --build-arg "HTTPS_PROXY=$egress_proxy" --build-arg "HTTP_PROXY=$egress_proxy" \
     --build-arg "https_proxy=$egress_proxy" --build-arg "http_proxy=$egress_proxy" "$@"
+}
+
+# egress_push_image <name> <docker buildx build arguments...>: builds an image on the
+# builder and pushes it to the cluster's registry of images built here as
+# settled-registry-local:5000/<name>; prints the digest it was pushed with, by which
+# the cluster's manifests are pinned at apply. RUN steps go out as in egress_build_image.
+# Every time in the image is the last commit's (SOURCE_DATE_EPOCH, rewrite-timestamp),
+# so the same source builds the same digest and a run that changes nothing restarts
+# nothing.
+egress_push_image() {
+  local name="$1" meta digest epoch
+  shift
+  egress_builder_up || return 1
+  epoch="$(git -C "$egress_root" log -1 --format=%ct)" || return 1
+  meta="$(mktemp)"
+  docker buildx build --builder "$egress_builder" -q --metadata-file "$meta" \
+    --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+    --output "type=image,name=$egress_local_registry:5000/$name:latest,push=true,rewrite-timestamp=true" \
+    --build-arg "HTTPS_PROXY=$egress_proxy" --build-arg "HTTP_PROXY=$egress_proxy" \
+    --build-arg "https_proxy=$egress_proxy" --build-arg "http_proxy=$egress_proxy" "$@" >/dev/null || { rm -f "$meta"; return 1; }
+  digest="$(jq -r '."containerimage.digest" // empty' "$meta")"
+  rm -f "$meta"
+  case "$digest" in sha256:????????????????????????????????????????????????????????????????) echo "$digest" ;; *) echo "egress: no digest for $name" >&2; return 1 ;; esac
 }
 
 # egress_report <since>: the proxy's decisions since a time (RFC 3339), one line each:

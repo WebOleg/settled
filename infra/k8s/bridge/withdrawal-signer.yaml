@@ -1,0 +1,62 @@
+# Signs for the payer only what its policy and the ledger allow
+# (cmd/withdrawal-signer), with the payer's key in kms-dev, and records each decision in
+# the ledger. It reaches no node; its API needs a client certificate from its CA (the
+# Secret withdrawal-signer holds its own certificate, its key and the CA).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: withdrawal-signer
+spec:
+  serviceName: withdrawal-signer
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: withdrawal-signer}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: withdrawal-signer
+          image: settled-registry-local:5000/withdrawal-signer
+          args:
+            - -record=/vault/deployment.json
+            - -db=postgres://signer@postgres:5432/ledger?sslmode=disable
+            - -db-password-file=/run/secrets/signer_db
+            - -kms-endpoint=http://kms-dev:4599
+            - -kms-key=alias/payer
+            - -kms-credentials=/run/secrets/kms_signer
+            - -tls=/run/secrets
+            - -listen=:9443
+            - -metrics=:9112
+          ports:
+            - {name: api, containerPort: 9443}
+            - {name: metrics, containerPort: 9112}
+          readinessProbe: {tcpSocket: {port: api}, periodSeconds: 5}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: record, mountPath: /vault, readOnly: true}
+            - {name: secrets, mountPath: /run/secrets, readOnly: true}
+      volumes:
+        - {name: record, configMap: {name: vault-record}}
+        - {name: secrets, secret: {secretName: withdrawal-signer, defaultMode: 0440}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: withdrawal-signer
+spec:
+  selector: {app.kubernetes.io/name: withdrawal-signer}
+  ports:
+    - {name: api, port: 9443}
+    - {name: metrics, port: 9112}

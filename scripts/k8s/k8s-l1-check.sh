@@ -2,15 +2,14 @@
 # Shows that the L1 on Kubernetes is the devnet's L1: l1-check passes against it, it
 # finalizes, a blob transaction is included, every pod runs unprivileged as the
 # restricted standard asks, and after every pod is deleted the chain goes on from its
-# volumes, its genesis kept. Its ports on this machine are the compose devnet's plus
-# 30000 while the devnet moves onto Kubernetes (infra/k8s/kind.yaml).
+# volumes, its genesis kept.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
 ns=settled-l1
-export L1_EL="http://127.0.0.1:38545" L1_CL="http://127.0.0.1:34000"
+export L1_EL="http://127.0.0.1:8545" L1_CL="http://127.0.0.1:4000"
 fail() { echo "k8s-l1-check: FAIL: $*"; exit 1; }
 rpc() {
   curl -sf -m 3 -H 'Content-Type: application/json' -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$L1_EL" | jq -r '.result'

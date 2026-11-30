@@ -1,4 +1,4 @@
-# The L1's validator client, as in infra/devnet/l1/compose.yaml: Lighthouse, with the
+# The L1's validator client: Lighthouse, with the
 # genesis's 64 keystores. It keeps its slashing protection database next to them, in
 # the genesis volume, which it alone mounts writable. One replica only, ever: two
 # clients with the same keys would sign twice.

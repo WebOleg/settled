@@ -48,14 +48,16 @@ make down
 ```
 
 `make up` starts everything from any state: a fresh clone, a stopped devnet or a
-running one. In order it starts and checks the L1, creates and funds the operator keys,
-deploys the L2 contracts once, checks them, starts the L2 and checks it, including the
-verifier. Each step is idempotent and stops the run on the first failure. Requires
-Docker, curl, jq, bc, openssl and Go.
+running one. It makes or starts the local Kubernetes cluster, then in order starts and
+checks the L1, creates the operator keys, funds them and deploys the L2 contracts once,
+starts the L2, checks the contracts and the L2, including the verifier, then starts the
+bridge and observability and checks them. Each step is idempotent and stops the run on
+the first failure. Requires Docker, kubectl, curl, jq, bc, openssl and Go.
 
 `make status` shows the services, the heads of both layers and the operator balances
-without waiting. `make down` stops the L2 and then the L1 and keeps all data.
-`make reset` deletes the chain data of both layers and the deployment; the role keys
+without waiting. `make down` stops the cluster's node and keeps all data.
+`make reset` deletes the cluster, and with it the chain data of both layers and the
+deployment; the role keys
 are kept, and the next `make up` builds a new devnet with the same operator
 addresses. The deployment records the L1 it was made on, and the L2 refuses to start
 on any other L1.
@@ -120,11 +122,11 @@ Security boundaries:
 | What | Where it is reachable |
 |---|---|
 | JSON-RPC of geth, the beacon API, both op-reths and both op-nodes | `127.0.0.1` only |
-| Engine APIs, peer-to-peer between the op-nodes | Inside Docker networks only |
-| Sequencer key | The sequencer op-node only, as a secret file |
-| Batcher key | op-batcher only, as a secret file |
-| Proposer key | op-proposer only, as a secret file |
-| Deployer key | op-deployer only, through the container environment, while `make l2-deploy` runs |
+| Engine APIs, peer-to-peer between the op-nodes | Between the pods a network policy names only |
+| Sequencer key | The sequencer op-node only, from a Secret of its own |
+| Batcher key | op-batcher only, from a Secret of its own |
+| Proposer key | op-proposer only, from a Secret of its own |
+| Deployer key | op-deployer only, from a Secret of its own, while the deploy Job runs |
 | Admin, guardian, challenger and fee recipient keys | No service uses them; with game type 5 the guardian, not a challenger, removes a wrong game |
 
 ## Local L1
@@ -135,8 +137,8 @@ make l1-check
 make l1-blob-check
 ```
 
-A proof-of-stake L1 with geth and Lighthouse, started from its own genesis. Requires
-Docker, curl, jq and Go. Services, endpoints and files are described in
+A proof-of-stake L1 with geth and Lighthouse, started from its own genesis on the
+cluster (`make k8s-up` first). Services, endpoints and files are described in
 [infra/devnet/l1/README.md](infra/devnet/l1/README.md); the reasons behind the setup are
 in [docs/design/devnet.md](docs/design/devnet.md).
 
@@ -144,14 +146,13 @@ in [docs/design/devnet.md](docs/design/devnet.md).
 
 ```sh
 make l2-keys
-make l2-fund
-make l2-deploy
+make l2-up
 make l2-verify
 ```
 
 One key per operator role, kept in `.devnet/l2/keys` and readable only by its owner.
-`l2-fund` tops up the accounts that pay gas on the L1. `l2-deploy` deploys the L2
-contracts with op-deployer and exports the L2 genesis and rollup config. `l2-verify`
+`l2-up` tops up the accounts that pay gas on the L1, deploys the L2 contracts once with
+op-deployer, in the cluster, and starts the L2. `l2-verify`
 reads the contracts on the L1 and the exported chain config, and checks every owner,
 operator and parameter against the intent. The roles, the
 key rules and the deployment choices are in
@@ -220,19 +221,20 @@ make k8s-up
 make k8s-check
 ```
 
-starts a local Kubernetes cluster with kind, every namespace closed by default: the
-restricted Pod Security Standard enforced, all traffic denied but DNS. The check tries
-to break both and shows the cluster refuse. The devnet moves onto it part by part; what
-is in place is in [docs/design/kubernetes.md](docs/design/kubernetes.md).
+starts the local Kubernetes cluster the whole devnet runs on, made by kind, every
+namespace closed by default: the restricted Pod Security Standard enforced, all traffic
+denied but DNS. The check tries to break both and shows the cluster refuse; `make up`
+starts it first. How the devnet runs on it is in
+[docs/design/kubernetes.md](docs/design/kubernetes.md).
 
 ```sh
-make k8s-l1-up
 make k8s-l1-check
+make k8s-l2-check
 ```
 
-starts the local L1 on the cluster, its genesis made by a Job, and shows it pass the same
-`l1-check` as in compose, finalize, take a blob transaction and go on after every pod is
-deleted. While the devnet moves, the cluster publishes on the compose ports plus 30000.
+show the L1 and the L2 on the cluster pass `l1-check` and `l2-check`, every pod
+unprivileged and closed to the other namespaces, and the L1 going on after every pod is
+deleted.
 
 ## Checks
 

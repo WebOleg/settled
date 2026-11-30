@@ -12,9 +12,8 @@ L1_EL="http://127.0.0.1:8545"
 L1_CL="http://127.0.0.1:4000"
 SEQ_NODE="http://127.0.0.1:19545"
 VER_NODE="http://127.0.0.1:29545"
-L1="docker compose -f infra/devnet/l1/compose.yaml"
-L2="docker compose -f infra/devnet/l2/compose.yaml"
-BRIDGE="docker compose -f infra/bridge/compose.yaml"
+# shellcheck source=scripts/lib/k8s.sh
+. scripts/lib/k8s.sh
 
 problems=0
 call() {
@@ -24,12 +23,13 @@ call() {
 num() { if [ -n "$1" ] && [ "$1" != "null" ]; then printf '%d' "$1"; else echo "?"; fi; }
 
 echo "Services"
+pods="$(kc get pods -A -o json 2>/dev/null || echo '{"items":[]}')"
 for pair in "l1:geth" "l1:beacon" "l1:validator" "l2:op-reth" "l2:op-node" "l2:op-batcher" \
-  "l2:verifier-op-reth" "l2:verifier-op-node" "l2:op-proposer" "bridge:postgres" "bridge:deposit-indexer" "bridge:kms-dev" "bridge:withdrawal-signer" "bridge:withdrawal-payer"; do
+  "l2:verifier-op-reth" "l2:verifier-op-node" "l2:op-proposer" "bridge:postgres" "bridge:deposit-indexer" "bridge:kms-dev" \
+  "bridge:withdrawal-signer" "bridge:withdrawal-payer" "obs:prometheus" "obs:alertmanager" "obs:grafana" "obs:vault-exporter"; do
   layer="${pair%%:*}"; svc="${pair#*:}"
-  case "$layer" in l1) compose="$L1" ;; l2) compose="$L2" ;; *) compose="$BRIDGE" ;; esac
-  state="$($compose ps -a --format '{{.State}}' "$svc" 2>/dev/null | head -1)"
-  [ -n "$state" ] || state="not created"
+  state="$(jq -r --arg ns "settled-$layer" --arg n "$svc" '[.items[] | select(.metadata.namespace == $ns and .metadata.labels["app.kubernetes.io/name"] == $n)
+    | if ([.status.containerStatuses[]?.ready] | all) and .status.phase == "Running" then "running" else .status.phase end] | first // "not created"' <<<"$pods")"
   printf '  %-6s %-20s %s\n' "$layer" "$svc" "$state"
   [ "$state" = "running" ] || problems=$((problems + 1))
 done

@@ -3,8 +3,7 @@
 # sequencer builds blocks, the batcher's blobs reach the cluster's L1, the verifier is
 # connected by the expected peer IDs, derives the same chain and state), every pod runs
 # unprivileged as the restricted standard asks, and a pod in another namespace, let out
-# by its own policy, cannot reach op-reth. Its ports on this machine are the compose
-# devnet's plus 30000 (infra/k8s/kind.yaml).
+# by its own policy, cannot reach op-reth.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -12,18 +11,10 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/k8s.sh
 ns=settled-l2
 fail() { echo "k8s-l2-check: FAIL: $*"; exit 1; }
-tmp="$(mktemp -d)"
 probe_cleanup() { kc -n settled-bridge delete pod,networkpolicy -l settled/probe=k8s-l2-check --ignore-not-found --wait=false >/dev/null 2>&1 || true; }
-trap 'probe_cleanup; rm -rf "$tmp"' EXIT
+trap probe_cleanup EXIT
 
 echo "== l2-check against the cluster's L2 =="
-kc -n "$ns" get configmap l2-deployment -o jsonpath='{.data.rollup\.json}' >"$tmp/rollup.json"
-jq -e '.batch_inbox_address' "$tmp/rollup.json" >/dev/null || fail "no rollup.json in the ConfigMap l2-deployment; make k8s-l2-up"
-L2_SEQ_PEER="$(kc -n "$ns" get configmap l2-peers -o jsonpath='{.data.sequencer-peer}')"
-L2_VER_PEER="$(kc -n "$ns" get configmap l2-peers -o jsonpath='{.data.verifier-peer}')"
-export L2_SEQ_PEER L2_VER_PEER L2_ROLLUP="$tmp/rollup.json" L1_EL="http://127.0.0.1:38545" \
-  L2_EL="http://127.0.0.1:48545" L2_NODE="http://127.0.0.1:49545" \
-  L2_VER_EL="http://127.0.0.1:58545" L2_VER_NODE="http://127.0.0.1:59545"
 scripts/devnet/l2-check.sh
 
 echo

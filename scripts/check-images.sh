@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Fails on any container image that is not pinned by digest: every `image:` in a tracked
-# compose file, every image a tracked script or the Makefile names in a variable
+# manifest, every image a tracked script or the Makefile names in a variable
 # (IMG=, *_image=, *_IMAGE :=), and every FROM of a tracked Dockerfile. A tag can be
 # moved to other content; a digest cannot. Also fails on an image built from this
 # repository that leaves out a package its command is built from, and on an image built
-# anywhere but on the builder behind the egress proxy.
+# anywhere but on the builder behind the egress proxy. An image built here is named in
+# the cluster's manifests without a digest, from the cluster's own registry, since each
+# build has its own: the script that applies them pins it by the digest it pushed it
+# with, and lints that (scripts/lib/k8s.sh, k8s_pin_built).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -14,7 +17,7 @@ report() { echo "$1: not pinned by digest: $2"; bad=$((bad + 1)); }
 while IFS= read -r f; do
   while IFS= read -r line; do
     ref="$(printf '%s' "$line" | sed -E 's/^[[:space:]]*image:[[:space:]]*//')"
-    case "$ref" in *@sha256:*) ;; *) report "$f" "$ref" ;; esac
+    case "$ref" in *@sha256:*|settled-registry-local:5000/*) ;; *) report "$f" "$ref" ;; esac
   done < <(grep -E '^[[:space:]]*image:' "$f" || true)
 done < <(git ls-files '*.yaml' '*.yml')
 

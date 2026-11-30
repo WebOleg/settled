@@ -49,10 +49,10 @@ would allow:
 The access keys are made once by
 [bridge-init.sh](../../scripts/bridge/bridge-init.sh) in `.devnet/bridge`, a folder only
 its owner reads: an access key id and a 40-character secret per principal. The services
-read theirs as Docker secrets; `make vault-payer` reads the admin's and key rotation's
-from their files. None is
-printed, in a flag, or in `docker inspect`. The API is on the bridge's network, and
-published on 127.0.0.1 only, for the admin.
+read theirs from Secrets of their own; `make vault-payer` reads the admin's and key
+rotation's from their files. None is printed, in a flag, or in a manifest. The API is
+reached by the signer alone in the cluster, by a network policy, and published on
+127.0.0.1 only, for the admin.
 
 ## Where the keys are
 

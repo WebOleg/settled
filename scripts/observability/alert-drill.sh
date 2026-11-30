@@ -11,7 +11,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 PROM="http://127.0.0.1:9090"
 ALERTMANAGER="http://127.0.0.1:9093"
-L2="docker compose -f infra/devnet/l2/compose.yaml"
+# shellcheck source=scripts/lib/k8s.sh
+. scripts/lib/k8s.sh
+ns=settled-l2
 ALERT="BatchesNotReachingL1"
 LIMIT=480
 
@@ -30,19 +32,19 @@ safe_lag() {
 }
 
 echo "== Before =="
-[ "$($L2 ps --format '{{.State}}' op-batcher)" = "running" ] || fail "op-batcher is not running"
+[ "$(kc -n "$ns" get statefulset op-batcher -o jsonpath='{.status.readyReplicas}')" = 1 ] || fail "op-batcher is not running"
 firing="$(curl -sf -m 5 "$PROM/api/v1/alerts" | jq -r '[.data.alerts[] | select(.state == "firing") | .labels.alertname] | unique | join(" ")')" \
   || fail "Prometheus does not answer on $PROM"
 [ -z "$firing" ] || fail "alerts already firing: $firing"
 curl -sf -m 5 "$ALERTMANAGER/-/ready" >/dev/null || fail "Alertmanager does not answer on $ALERTMANAGER"
 echo "devnet           no alert firing; L2 not yet on the L1: $(safe_lag) s"
 
-restart() { $L2 start op-batcher >/dev/null 2>&1 || true; }
+restart() { kc -n "$ns" scale statefulset/op-batcher --replicas=1 >/dev/null 2>&1 || true; }
 trap restart EXIT
 
 echo
 echo "== Batcher stopped =="
-$L2 stop op-batcher >/dev/null 2>&1 || fail "could not stop op-batcher"
+kc -n "$ns" scale statefulset/op-batcher --replicas=0 >/dev/null || fail "could not stop op-batcher"
 start="$(date +%s)"
 echo "stopped          op-batcher at $(date '+%H:%M:%S'); the alert fires after 3 min of lag plus 1 min held"
 last=""
@@ -70,7 +72,7 @@ echo "fired            TargetDown for op-batcher (its own metrics are gone)"
 
 echo
 echo "== Batcher started =="
-$L2 start op-batcher >/dev/null 2>&1 || fail "could not start op-batcher"
+kc -n "$ns" scale statefulset/op-batcher --replicas=1 >/dev/null || fail "could not start op-batcher"
 trap - EXIT
 start="$(date +%s)"
 echo "started          op-batcher at $(date '+%H:%M:%S')"

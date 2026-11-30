@@ -1,0 +1,116 @@
+# The bridge's connections, on top of the namespace's default deny (infra/k8s/base),
+# each naming both ends and the port: to the ledger from its three services, to kms-dev
+# from the signer, to the signer from the payer, out to the L2's verifier (the indexer)
+# and sequencer (the payer), whose side lets them in (infra/k8s/l2), Prometheus in to
+# each metrics port (infra/k8s/observability), and this machine in to PostgreSQL and
+# kms-dev's API through their node ports.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: deposit-indexer}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kms-dev-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: kms-dev}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}}]
+      ports: [{protocol: TCP, port: 4599}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9113}]
+    # This machine, through a node port: from outside the cluster only.
+    - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
+      ports: [{protocol: TCP, port: 4599}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deposit-indexer-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: deposit-indexer}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deposit-indexer-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: deposit-indexer}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9110}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: withdrawal-signer-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: kms-dev}}}]
+      ports: [{protocol: TCP, port: 4599}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: withdrawal-signer-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}}]
+      ports: [{protocol: TCP, port: 9443}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9112}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: withdrawal-payer-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}}]
+      ports: [{protocol: TCP, port: 5432}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-signer}}}]
+      ports: [{protocol: TCP, port: 9443}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: withdrawal-payer-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9111}]

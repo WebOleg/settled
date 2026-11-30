@@ -1,4 +1,4 @@
-# The L1's beacon node, as in infra/devnet/l1/compose.yaml: Lighthouse, driving geth
+# The L1's beacon node: Lighthouse, driving geth
 # through its engine API with the genesis's JWT secret, its data in its own volume. Its
 # HTTP API is reached by the validator client (network-policies.yaml) and published to
 # this machine through the node (beacon-host).

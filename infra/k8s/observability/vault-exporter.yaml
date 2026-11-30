@@ -1,0 +1,49 @@
+# The vault's state as metrics (cmd/vault-exporter), built here: reads the verifier and
+# the deployment record (the ConfigMap vault-record, without the keys).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vault-exporter
+spec:
+  serviceName: vault-exporter
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: vault-exporter}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: vault-exporter}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vault-exporter
+          image: settled-registry-local:5000/vault-exporter
+          args:
+            - -rpc=http://verifier-op-reth.settled-l2.svc.cluster.local:8545
+            - -record=/vault/deployment.json
+            - -listen=:9100
+          ports:
+            - {name: metrics, containerPort: 9100}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: record, mountPath: /vault, readOnly: true}
+      volumes:
+        - {name: record, configMap: {name: vault-record}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-exporter
+spec:
+  selector: {app.kubernetes.io/name: vault-exporter}
+  ports:
+    - {name: metrics, port: 9100}

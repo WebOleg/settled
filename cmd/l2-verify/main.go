@@ -71,7 +71,7 @@ const RespectedGameType = 5
 
 func main() {
 	rpcURL := flag.String("rpc", "http://127.0.0.1:8545", "L1 execution JSON-RPC endpoint")
-	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "directory with the files written by make l2-deploy")
+	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "directory with the files of the L2 deployment, written by make l2-up")
 	rolesFile := flag.String("roles", ".devnet/l2/keys/"+rolekeys.AddressesFile, "role addresses written by make l2-keys")
 	flag.Parse()
 

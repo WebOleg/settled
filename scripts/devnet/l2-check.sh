@@ -119,7 +119,7 @@ other_txs=$(($(printf '%s\n' "$types" | grep -c . || true) - blob_txs))
 [ "$other_txs" -eq 0 ] || fail "$other_txs batcher transactions without blobs in L1 blocks $from-$l1_head"
 echo "batches          $blob_txs blob transactions from the batcher to the inbox in L1 blocks $from-$l1_head, none as calldata"
 
-# Verifier. Peer IDs come from the node keys (l2-init.sh); each op-node must announce
+# Verifier. Peer IDs come from the node keys (k8s-l2.sh); each op-node must announce
 # the ID its key gives, and the verifier must be connected to the sequencer.
 seq_peer="${L2_SEQ_PEER:-$(cat "$root/.devnet/l2/sequencer/peer-id")}"
 ver_peer="${L2_VER_PEER:-$(cat "$root/.devnet/l2/verifier/peer-id")}"

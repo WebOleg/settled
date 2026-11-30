@@ -58,6 +58,11 @@ func Sweep(ctx context.Context, client *ethclient.Client, from Key, to common.Ad
 	if err != nil {
 		return Result{}, err
 	}
+	// An empty account has nothing to move, and its transfer cannot even be estimated:
+	// the node refuses to estimate a value it does not hold (OutOfFunds).
+	if balance.Sign() == 0 {
+		return Result{Moved: new(big.Int), Left: balance}, nil
+	}
 	chainID, err := client.ChainID(ctx)
 	if err != nil {
 		return Result{}, err

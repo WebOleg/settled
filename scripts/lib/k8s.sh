@@ -20,3 +20,73 @@ k8s_tools() {
 }
 
 kc() { kubectl --context "$K8S_CONTEXT" "$@"; }
+
+# k8s_made <namespace> <made-by label> <configmap|secret> <name> <kubectl create arguments...>:
+# a ConfigMap or a generic Secret made or updated in place, and labelled with the script
+# that made it, so its --reset finds it. Its content goes through kubectl's input, never
+# its command line.
+k8s_made() {
+  local ns="$1" label="$2" kind="$3" name="$4" made
+  shift 4
+  case "$kind" in
+    secret) made="$(kc -n "$ns" create secret generic "$name" "$@" --dry-run=client -o yaml)" || return 1 ;;
+    *) made="$(kc -n "$ns" create "$kind" "$name" "$@" --dry-run=client -o yaml)" || return 1 ;;
+  esac
+  kc apply -f - >/dev/null <<<"$made" || return 1
+  kc -n "$ns" label "$kind" "$name" "$label" --overwrite >/dev/null
+}
+
+# k8s_pin_built <kustomization> <name=digest...>: the kustomization built, each image built
+# here pinned by the digest it was pushed with, then held to every rule cmd/k8s-lint
+# checks, the digest rule included; printed for kubectl apply.
+# registry_local and registry_upstreams come from scripts/k8s/registry.sh.
+# shellcheck disable=SC2154
+k8s_pin_built() {
+  local dir="$1" rendered
+  shift
+  rendered="$("$K8S_BIN/kustomize" build "$dir")" || return 1
+  # Each line "image: <registry>/<name>" whose name was pushed gets "@<digest>"; nothing
+  # else changes.
+  rendered="$(awk -v reg="$registry_local" -v pins="$*" '
+    BEGIN { n = split(pins, p, " "); for (i = 1; i <= n; i++) { split(p[i], kv, "="); d[kv[1]] = kv[2] } }
+    {
+      if (match($0, /^ *image: [^ ]+$/)) {
+        ref = $0; sub(/^ *image: /, "", ref)
+        if (index(ref, reg "/") == 1) { name = substr(ref, length(reg) + 2); if (name in d) { print $0 "@" d[name]; next } }
+      }
+      print
+    }' <<<"$rendered")" || return 1
+  go run ./cmd/k8s-lint -registries "$registry_upstreams" <<<"$rendered" >/dev/null || {
+    go run ./cmd/k8s-lint -registries "$registry_upstreams" <<<"$rendered" | head -10 >&2
+    return 1
+  }
+  printf '%s\n' "$rendered"
+}
+
+# k8s_rollout <namespace> <timeout> <statefulset...>: waits for each StatefulSet to run
+# its newest revision, ready. A pod of an older revision that is not ready is deleted
+# first: with the default OrderedReady policy the controller does not replace a pod that
+# never becomes ready, so a fix to a crashing pod would otherwise never roll out.
+k8s_rollout() {
+  local ns="$1" timeout="$2" s want have ready n
+  shift 2
+  for s in "$@"; do
+    # The controller has seen the newest spec once its observed generation reaches it.
+    n=0
+    until [ "$(kc -n "$ns" get statefulset "$s" -o jsonpath='{.status.observedGeneration} {.metadata.generation}' | awk '{print ($1 >= $2)}')" = 1 ]; do
+      n=$((n + 1)); [ "$n" -lt 30 ] || { echo "k8s: the controller has not seen $s's spec" >&2; return 1; }
+      sleep 1
+    done
+    want="$(kc -n "$ns" get statefulset "$s" -o jsonpath='{.status.updateRevision}')" || return 1
+    have="$(kc -n "$ns" get pod "$s-0" -o jsonpath='{.metadata.labels.controller-revision-hash}' 2>/dev/null || true)"
+    ready="$(kc -n "$ns" get pod "$s-0" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+    if [ -n "$have" ] && [ "$have" != "$want" ] && [ "$ready" != True ]; then
+      kc -n "$ns" delete pod "$s-0" --wait=false >/dev/null || return 1
+    fi
+    if ! kc -n "$ns" rollout status "statefulset/$s" --timeout="$timeout" >/dev/null; then
+      kc -n "$ns" logs "$s-0" --all-containers --tail=20 >&2 || true
+      echo "k8s: $s in $ns is not ready" >&2
+      return 1
+    fi
+  done
+}

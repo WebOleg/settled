@@ -76,7 +76,7 @@ type env struct {
 func main() {
 	l1URL := flag.String("l1", "http://127.0.0.1:8545", "L1 execution JSON-RPC")
 	l2URL := flag.String("l2", "http://127.0.0.1:28545", "verifier execution JSON-RPC on the L2")
-	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "files written by make l2-deploy")
+	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "files of the L2 deployment, written by make l2-up")
 	rolesFile := flag.String("roles", ".devnet/l2/keys/"+rolekeys.AddressesFile, "role addresses written by make l2-keys")
 	milli := flag.Int64("milliether", 100, "amount to withdraw, in thousandths of an ETH")
 	flag.Parse()

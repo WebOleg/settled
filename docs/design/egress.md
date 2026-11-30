@@ -38,8 +38,10 @@ devnet's containers that need it.
 - Every image the repository builds is built on `settled-builder`: BuildKit's rootless
   image in a container of its own on the closed network at the builder role's address,
   started by `egress.sh`, which buildx reaches through `docker exec` (its remote
-  driver), with no port (`egress_build_image`; `make bridge-up` and `make obs-up` name it
-  for their compose builds). Each RUN step is given the proxy's address and has no other
+  driver), with no port (`egress_build_image`; `egress_push_image` pushes what
+  `make bridge-up` and `make obs-up` build to the cluster's registry of images built
+  here, `settled-registry-local`, which the builder reaches directly on the closed
+  network, as its configuration names it, [buildkitd.toml](../../infra/egress/buildkitd.toml)). Each RUN step is given the proxy's address and has no other
   way out, so a step that fetches Go modules or Python packages goes through the proxy
   as the role `builder`. `make check-images` fails on an image built anywhere else.
 - The builder is not privileged: it runs as an unprivileged user (uid 1000) with no

@@ -13,11 +13,12 @@ accounts can pay for all of it. Each later alert reads a metric collected here.
 
 ## Metrics
 
-Every client exposes Prometheus metrics inside its Docker network. Prometheus joins the
-L1 and L2 networks and scrapes all nine every 5 seconds, and the vault exporter and the
+Every client exposes Prometheus metrics on a port only Prometheus may reach, each by a
+network policy on both ends (infra/k8s). Prometheus scrapes all nine every 5 seconds, by
+each service's name in the cluster, and the vault exporter and the
 bridge's deposit indexer with them.
 
-| Client | Flags | Endpoint inside Docker |
+| Client | Flags | Endpoint in the cluster |
 |---|---|---|
 | geth | `--metrics --metrics.addr=0.0.0.0 --metrics.port=6060` | `geth:6060/debug/metrics/prometheus` |
 | Lighthouse beacon node | `--metrics --metrics-address=0.0.0.0 --metrics-port=5054` | `beacon:5054/metrics` |
@@ -44,7 +45,7 @@ alert fires.
 
 | Choice | Reason |
 |---|---|
-| Metrics ports not published | Metrics reveal balances, peers and internals. Only Prometheus reads them, from inside the Docker networks; only Prometheus itself is published, on 127.0.0.1:9090. |
+| Metrics ports not published | Metrics reveal balances, peers and internals. Only Prometheus reads them, each port let in for it alone; only Prometheus itself is published, on 127.0.0.1:9090. |
 | Scrape every 5 s | The L2 makes a block every 2 s and the L1 a slot every 6 s. The usual 15 s would hide most of what happens between two scrapes. |
 | Labels `chain`, `role`, `node` on every target | Dashboards and alerts group by them: the same metric from the sequencer and the verifier is compared by `node`. The first version called the first one `layer`, which collided with op-node's own `layer` label (`l1`, `l2`, `l1_origin`): Prometheus renamed op-node's to `exported_layer`. Target labels must not reuse a name the client already uses. Renaming the label also left the old series in the database until retention drops them, so every query names its chain (`chain="l2"`); a series without the label is never shown. |
 | Prometheus v3.16.0, pinned by digest | The current stable release. Its config is checked with the `promtool` of the same image before every start. |
@@ -105,7 +106,7 @@ dashboard follows three rules:
 |---|---|
 | Dashboards and the data source as files, edits in the UI refused | What is shown is what is reviewed in the repository; a panel changed by hand would be lost and could not be reviewed. |
 | Anonymous visitors are viewers | Anyone on this machine can open the dashboard without a password; nobody can change it without one. Grafana listens on 127.0.0.1 only. |
-| Admin password created once by `obs-init.sh`, read by Grafana from a file | It is not in `compose.yaml`, an env file or `docker inspect`. The file is 644 because Grafana reads it as its own user inside the container; its folder is 700, so nobody else on this machine can reach it. `make obs-password` copies it to the clipboard without printing it. |
+| Admin password created once by `obs-init.sh`, read by Grafana from a file | It is not in a manifest, an env file or a command line: Grafana reads it from the Secret `grafana`. The file is 644 so the commands that load it can read it; its folder is 700, so nobody else on this machine can reach it. `make obs-password` copies it to the clipboard without printing it. |
 | Update checks, usage reporting, the news feed and Gravatar off | A local tool should not call out. |
 
 `make obs-check` shows that all fourteen targets are up and each of the twelve jobs reports

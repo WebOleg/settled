@@ -25,8 +25,11 @@ registry_name="settled-registry"
 # container, the registry it fetches from, its role on settled-egress and its volume.
 # Docker Hub's for the L1's images and every image of Docker Hub; Google's Artifact
 # Registry (us-docker.pkg.dev) for the OP Stack's. Comma-separated for cmd/k8s-lint.
-registry_upstreams="docker.io,us-docker.pkg.dev"
-export registry_upstreams
+registry_upstreams="docker.io,us-docker.pkg.dev,settled-registry-local:5000"
+# The registry of the images built here (registry_local_up), named in the manifests
+# without a digest, which the script that applies them pins (cmd/k8s-lint -built-here).
+registry_local="settled-registry-local:5000"
+export registry_upstreams registry_local
 registry_caches="docker.io settled-registry https://registry-1.docker.io registry-cache settled-registry-cache
 us-docker.pkg.dev settled-registry-gar https://us-docker.pkg.dev registry-cache-gar settled-registry-gar-cache"
 registry_image="registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
@@ -49,9 +52,27 @@ registry_cache_up() {
   fi
 }
 
+# registry_local_up: the registry of the images built here, settled-registry-local: no
+# upstream and no way out, on settled-egress at an address Docker chooses, where the
+# builder pushes to it and the cluster's nodes pull from it, over plain HTTP, as kind's
+# local registry is set up. What it holds is in a volume that outlives the cluster.
+registry_local_up() {
+  local name="${registry_local%%:*}" state
+  state="$(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$name" 2>/dev/null || true)"
+  if [ "$state" != "true $registry_image" ]; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    docker run -d --name "$name" --restart unless-stopped --network "$egress_network" \
+      --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+      -e REGISTRY_STORAGE_DELETE_ENABLED=false \
+      -v settled-registry-local-data:/var/lib/registry \
+      "$registry_image" >/dev/null || return 1
+  fi
+}
+
 registry_up() {
   local registry name upstream role volume node
   egress_up || return 1
+  registry_local_up || return 1
   while read -r registry name upstream role volume; do
     registry_cache_up "$name" "$upstream" "$role" "$volume" || return 1
   done <<<"$registry_caches"
@@ -68,6 +89,14 @@ server = "http://$name:5000"
   capabilities = ["pull", "resolve"]
 TOML
     done <<<"$registry_caches"
+    docker exec "$node" mkdir -p "/etc/containerd/certs.d/$registry_local" || return 1
+    docker exec -i "$node" cp /dev/stdin "/etc/containerd/certs.d/$registry_local/hosts.toml" <<TOML || return 1
+# The images built here, from the cluster's own registry, over plain HTTP.
+server = "http://$registry_local"
+
+[host."http://$registry_local"]
+  capabilities = ["pull", "resolve"]
+TOML
     docker exec "$node" mkdir -p /etc/containerd/certs.d/_default || return 1
     docker exec -i "$node" cp /dev/stdin /etc/containerd/certs.d/_default/hosts.toml <<'TOML' || return 1
 # Every other registry: a port no one listens on. No image comes in but through a cache.

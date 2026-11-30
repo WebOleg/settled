@@ -1,6 +1,5 @@
-# The L2's contracts, deployed to the cluster's L1 once by op-deployer v0.9.0, the image
-# scripts/devnet/l2-deploy.sh runs, from the intent cmd/l2-intent writes (the ConfigMap
-# l2-intent) with the deployer's key (the Secret l2-deployer-key). Its contracts are
+# The L2's contracts, deployed to the cluster's L1 once by op-deployer v0.9.0, from the
+# intent cmd/l2-intent writes (the ConfigMap l2-intent) with the deployer's key (the Secret l2-deployer-key). Its contracts are
 # the ones built into the image (the intent's locators are "embedded"), so it fetches
 # nothing. It writes the deployment into the volume l2-deployment: op-deployer's state,
 # genesis.json for the execution clients, rollup.json and the L1 addresses, then

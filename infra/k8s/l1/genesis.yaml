@@ -1,7 +1,6 @@
-# The L1's genesis, made once in the cluster by ethereum-genesis-generator, the image
-# scripts/devnet/l1-init.sh runs: the execution and consensus genesis and the JWT secret
-# in metadata/ and jwt/, the validator keystores of the generator's public test
-# mnemonic in keys/, then .complete. The clients wait for .complete. Run again, the Job
+# The L1's genesis, made once in the cluster by ethereum-genesis-generator: the
+# execution and consensus genesis and the JWT secret in metadata/ and jwt/, the
+# validator keystores of the generator's public test mnemonic in keys/, then .complete. The clients wait for .complete. Run again, the Job
 # finds it and changes nothing; a half-made genesis is removed and made again.
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -5,8 +5,8 @@ One section per alert in
 alert's name; `make obs-check` fails if a rule has no section here. Each says what the
 alert means, what to look at and what to do. The commands are for this devnet.
 
-Logs of one service: `docker compose -f infra/devnet/l2/compose.yaml logs --tail 100
-<service>` (or `l1/compose.yaml`). The dashboard is at `http://127.0.0.1:3000`, the
+Logs of one service: `kubectl --context kind-settled -n settled-l2 logs --tail 100
+<service>-0` (or `settled-l1`, `settled-bridge`, `settled-obs`). The dashboard is at `http://127.0.0.1:3000`, the
 alerts at `http://127.0.0.1:9093`, and `make status` shows everything at once.
 
 ## L2BlocksStalled
@@ -56,7 +56,7 @@ Look at:
 - Logs of `verifier-op-node`.
 
 Do:
-- Peer lost: `docker compose -f infra/devnet/l2/compose.yaml restart verifier-op-node`.
+- Peer lost: `kubectl --context kind-settled -n settled-l2 rollout restart statefulset/verifier-op-node`.
   It catches up from the peer, and derives every safe block from the L1 in any case.
 - Its blocks differ from the sequencer's: this is an incident, not a delay. Trust
   neither until the cause is known.
@@ -168,7 +168,7 @@ The vault exporter has not read the chain for a minute, so the other vault alert
 old state and could miss a queued withdrawal.
 
 Look at:
-- `docker compose -f infra/observability/compose.yaml logs --tail 50 vault-exporter`:
+- `kubectl --context kind-settled -n settled-obs logs --tail 50 vault-exporter-0`:
   it logs each new error once.
 - `make status`: is the verifier's op-reth running.
 
@@ -224,7 +224,8 @@ Do:
 - Find which credited deposits are not on the node's chain: compare `deposits` (status
   `posted`) with the chain, or run `make bridge-check`, which names the first.
 - Correct the ledger with new transfers, never by editing it; then restart the indexer
-  (`make bridge-down`, `make bridge-up`) only once the node is right.
+  (`kubectl --context kind-settled -n settled-bridge rollout restart statefulset/deposit-indexer`)
+  only once the node is right.
 
 ## LedgerOutOfBalance
 
@@ -315,7 +316,7 @@ Do:
   waits and asks again as the window moves on; nobody has to act unless the flow is
   expected, and then the limit is raised by a person, in the signer's configuration.
 - `ledger`, `destination`, `value`, `method`, `client`: treat it as an incident. Stop the
-  payer (`docker compose -f infra/bridge/compose.yaml stop withdrawal-payer`); if the
+  payer (`kubectl --context kind-settled -n settled-bridge scale statefulset/withdrawal-payer --replicas=0`); if the
   refusal names a withdrawal, compare it with its request. The vault's own limits still
   hold whatever is signed; pause it if anything was signed that should not have been.
 - `fee cap` or `gas`: the network asks more than the signer allows; see
@@ -333,15 +334,16 @@ Look at:
 - `kms_requests_total{outcome="denied"}` by operation and principal (`admin`,
   `withdrawal-signer`, `key-rotation`): an empty principal is an unknown or forged
   caller, a named one a principal outside its policy.
-- `docker compose -f infra/bridge/compose.yaml logs kms-dev` and `make bridge-logs`
+- `kubectl --context kind-settled -n settled-bridge logs kms-dev-0` and `make bridge-logs`
   around that time.
 
 Do:
 - A named principal: treat its access key as exposed and make a new one. Delete its
   file in `.devnet/bridge` (`kms-admin.txt`, `kms-signer.txt` or `kms-rotation.txt`), run
   `scripts/bridge/bridge-init.sh`, which makes a new one, then
-  `docker compose -f infra/bridge/compose.yaml up -d --force-recreate kms-dev withdrawal-signer`:
-  a container keeps the file it started with until it is made again. In production,
+  `make bridge-up`, which loads it into the Secrets, then
+  `kubectl --context kind-settled -n settled-bridge rollout restart statefulset/kms-dev statefulset/withdrawal-signer`:
+  a pod reads the Secret it started with. In production,
   rotate the IAM access key.
 - An unknown caller with the signer's or the admin's access key id: the same, for that
   key.

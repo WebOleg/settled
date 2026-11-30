@@ -1,4 +1,4 @@
-# The batcher, as in infra/devnet/l2/compose.yaml: it reads the sequencer's blocks and
+# The batcher: it reads the sequencer's blocks and
 # posts them to the L1 as blobs, signed with the batcher key (the Secret
 # l2-batcher-key). One replica only, ever: two batchers on one key would race for its
 # nonces. It keeps nothing on disk.

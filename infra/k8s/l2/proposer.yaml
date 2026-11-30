@@ -1,4 +1,4 @@
-# The proposer, as in infra/devnet/l2/compose.yaml: it posts the verifier's view of the
+# The proposer: it posts the verifier's view of the
 # chain to the L1 as dispute games of type 5 (super roots) on this deployment's
 # DisputeGameFactory (the ConfigMap l2-deployment), signed with the proposer key (the
 # Secret l2-proposer-key). It reads the roots from the verifier, which derives the

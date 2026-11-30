@@ -141,7 +141,7 @@ the oldest with nothing on chain has waited; the transactions open; what its key
 for gas. Its image ([Dockerfile](../../infra/images/withdrawal-payer/Dockerfile)) is
 built like the indexer's: pinned bases, no shell, an unprivileged user.
 
-On the devnet it runs in the bridge service ([compose.yaml](../../infra/bridge/compose.yaml))
+On the devnet it runs in the bridge ([infra/k8s/bridge](../../infra/k8s/bridge/withdrawal-payer.yaml))
 next to the signer, which signs with a key of the payer's own, in kms-dev
 ([kms-dev](kms-dev.md)): it has the vault's operator role and nothing else, granted
 through the timelock ([cmd/vault-payer](../../cmd/vault-payer/main.go)); the

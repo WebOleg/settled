@@ -98,3 +98,37 @@ spec:
             matchExpressions:
               - {key: app.kubernetes.io/name, operator: In, values: [op-node, verifier-op-node]}
       ports: [{protocol: TCP, port: 4000}]
+---
+# Prometheus scrapes the L1's metrics (infra/k8s/observability).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: geth-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: geth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 6060}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: beacon-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 5054}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: validator-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: validator}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 5064}]

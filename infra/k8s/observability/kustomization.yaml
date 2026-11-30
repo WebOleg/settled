@@ -1,0 +1,15 @@
+# Observability on Kubernetes: Prometheus, Alertmanager, Grafana and the vault exporter,
+# each a StatefulSet of one replica, and a policy per connection. Their configuration
+# stays in infra/observability; scripts/k8s/k8s-obs.sh loads it as ConfigMaps, makes the
+# Secret and pins the exporter, built here, by the digest it pushed it with.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: settled-obs
+labels:
+  - pairs: {app.kubernetes.io/part-of: settled-obs}
+resources:
+  - prometheus.yaml
+  - alertmanager.yaml
+  - grafana.yaml
+  - vault-exporter.yaml
+  - network-policies.yaml

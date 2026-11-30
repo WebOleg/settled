@@ -19,6 +19,16 @@ image="$(sed -n 's/^ *image: *\(kindest\/node:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\
 clusters="$("$K8S_BIN/kind" get clusters 2>/dev/null)"
 if grep -qx "$K8S_CLUSTER" <<<"$clusters"; then
   echo "k8s-up: cluster $K8S_CLUSTER is there"
+  # Stopped by make down: started again, with its volumes, and waited for.
+  if [ "$(docker inspect -f '{{.State.Running}}' "$K8S_CLUSTER-control-plane")" != true ]; then
+    docker start "$K8S_CLUSTER-control-plane" >/dev/null
+    n=0
+    until kc get --raw /readyz >/dev/null 2>&1; do
+      n=$((n + 2)); [ "$n" -lt 180 ] || { echo "k8s-up: the API server did not come back"; exit 1; }
+      sleep 2
+    done
+    echo "k8s-up: the node is started again"
+  fi
 else
   config="$(mktemp)"
   trap 'rm -f "$config"' EXIT

@@ -1,5 +1,5 @@
 # The L2's connections, on top of the namespace's default deny (infra/k8s/base), each
-# naming both ends and the port: within the L2 as compose's network allowed them, out to
+# naming both ends and the port: within the L2 what each part uses, out to
 # the L1's geth (JSON-RPC) and beacon node (its API), whose side lets the same pods in
 # (infra/k8s/l1/network-policies.yaml), and in from this machine to JSON-RPC and
 # op-node's API through the node ports. The kubelet's probes come from the pod's own
@@ -152,3 +152,96 @@ spec:
       ports: [{protocol: TCP, port: 9545}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
       ports: [{protocol: TCP, port: 8545}]
+---
+# The bridge's and observability's clients of the L2: the payer sends to the sequencer;
+# the deposit indexer and the vault exporter read the verifier; Prometheus scrapes each
+# part's metrics. Named by namespace and by each pod's name label.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-reth-from-the-bridge
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: withdrawal-payer}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-reth-from-the-bridge
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-bridge}}, podSelector: {matchLabels: {app.kubernetes.io/name: deposit-indexer}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: vault-exporter}}}]
+      ports: [{protocol: TCP, port: 8545}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-reth-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9001}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-reth-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 9001}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-node-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 7300}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: verifier-op-node-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 7300}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-batcher-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 7300}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-proposer-metrics-from-prometheus
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-proposer}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 7300}]

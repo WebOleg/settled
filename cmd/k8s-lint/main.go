@@ -99,8 +99,14 @@ type container struct {
 // registries are the registries the cluster's caches front, from -registries.
 var registries = map[string]bool{}
 
+// builtHere is the registry of the images built here, from -built-here: a manifest names
+// them without a digest, since each build has its own, and the script that applies it
+// pins them, then lints what it applies without the flag.
+var builtHere string
+
 func main() {
 	list := flag.String("registries", "docker.io", "the registries the cluster's caches front, comma-separated")
+	flag.StringVar(&builtHere, "built-here", "", "the registry of the images built here, which may be named without a digest")
 	flag.Parse()
 	for _, r := range strings.Split(*list, ",") {
 		registries[strings.TrimSpace(r)] = true
@@ -252,7 +258,7 @@ func workload(t podTemplate) []string {
 		b = append(b, "the pod gets variables for the namespace's services (enableServiceLinks)")
 	}
 	for _, c := range append(append([]container{}, s.InitContainers...), s.Containers...) {
-		if !strings.Contains(c.Image, "@sha256:") {
+		if !strings.Contains(c.Image, "@sha256:") && (builtHere == "" || registry(c.Image) != builtHere) {
 			b = append(b, fmt.Sprintf("container %s: image %s is not pinned by digest", c.Name, c.Image))
 		}
 		if r := registry(c.Image); !registries[r] {

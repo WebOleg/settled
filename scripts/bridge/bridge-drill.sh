@@ -12,7 +12,9 @@ cd "$(git rev-parse --show-toplevel)"
 
 PROM="http://127.0.0.1:9090"
 ALERTMANAGER="http://127.0.0.1:9093"
-BRIDGE="docker compose -f infra/bridge/compose.yaml"
+# shellcheck source=scripts/lib/k8s.sh
+. scripts/lib/k8s.sh
+ns=settled-bridge
 ALERT="DepositIndexerStale"
 LIMIT=300
 
@@ -31,7 +33,7 @@ age() {
 
 echo "== Before =="
 for s in postgres deposit-indexer; do
-  [ "$($BRIDGE ps --format '{{.State}}' "$s")" = "running" ] || fail "$s is not running"
+  [ "$(kc -n "$ns" get statefulset "$s" -o jsonpath='{.status.readyReplicas}')" = 1 ] || fail "$s is not running"
 done
 firing="$(curl -sf -m 5 "$PROM/api/v1/alerts" | jq -r '[.data.alerts[] | select(.state == "firing") | .labels.alertname] | unique | join(" ")')" \
   || fail "Prometheus does not answer on $PROM"
@@ -39,12 +41,12 @@ firing="$(curl -sf -m 5 "$PROM/api/v1/alerts" | jq -r '[.data.alerts[] | select(
 curl -sf -m 5 "$ALERTMANAGER/-/ready" >/dev/null || fail "Alertmanager does not answer on $ALERTMANAGER"
 echo "bridge           no alert firing; last step $(age) s ago"
 
-restart() { $BRIDGE start postgres >/dev/null 2>&1 || true; }
+restart() { kc -n "$ns" scale statefulset/postgres --replicas=1 >/dev/null 2>&1 || true; }
 trap restart EXIT
 
 echo
 echo "== PostgreSQL stopped =="
-$BRIDGE stop postgres >/dev/null 2>&1 || fail "could not stop postgres"
+kc -n "$ns" scale statefulset/postgres --replicas=0 >/dev/null || fail "could not stop postgres"
 start="$(date +%s)"
 echo "stopped          postgres at $(date '+%H:%M:%S'); the alert fires after 60 s without a step plus 1 min held"
 until [ "$(in_prometheus "$ALERT" firing)" -ge 1 ]; do
@@ -62,7 +64,7 @@ echo "alertmanager     received $ALERT after $(($(date +%s) - t0)) s more"
 
 echo
 echo "== PostgreSQL started =="
-$BRIDGE start postgres >/dev/null 2>&1 || fail "could not start postgres"
+kc -n "$ns" scale statefulset/postgres --replicas=1 >/dev/null || fail "could not start postgres"
 trap - EXIT
 start="$(date +%s)"
 echo "started          postgres at $(date '+%H:%M:%S')"

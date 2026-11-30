@@ -1,4 +1,4 @@
-# The sequencer, as in infra/devnet/l2/compose.yaml: op-reth, the execution client, and
+# The sequencer: op-reth, the execution client, and
 # op-node, the rollup node that builds the blocks and signs each with the sequencer key
 # before it is gossiped. op-reth starts from the deployment's genesis.json (the volume
 # l2-deployment, read-only); op-node reads rollup.json and the L1's chain config (the

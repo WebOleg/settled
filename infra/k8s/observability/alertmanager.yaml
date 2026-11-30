@@ -1,0 +1,68 @@
+# Alertmanager (infra/observability/alertmanager.yml, the ConfigMap
+# alertmanager). One replica, no cluster peers. Published on 127.0.0.1:9093.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: alertmanager
+spec:
+  serviceName: alertmanager
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: alertmanager}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: alertmanager}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+            - --web.listen-address=0.0.0.0:9093
+            - --cluster.listen-address=
+          ports:
+            - {name: http, containerPort: 9093}
+          readinessProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 5}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /alertmanager}
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: alertmanager}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+spec:
+  selector: {app.kubernetes.io/name: alertmanager}
+  ports:
+    - {name: http, port: 9093}
+---
+# Alertmanager on this machine only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-host
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: alertmanager}
+  ports:
+    - {name: http, port: 9093, nodePort: 30993}

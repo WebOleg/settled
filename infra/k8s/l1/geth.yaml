@@ -1,4 +1,4 @@
-# The L1's execution client, as in infra/devnet/l1/compose.yaml. It starts once the
+# The L1's execution client, geth. It starts once the
 # genesis is complete, initialises its database from it (again on a later start, which
 # changes nothing), and keeps its data in its own volume. The engine API is reached by
 # the beacon node only (network-policies.yaml); JSON-RPC is published to this machine

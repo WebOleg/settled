@@ -1,0 +1,77 @@
+# The ledger's PostgreSQL: the image
+# scripts/lib/postgres.sh also runs for the tests, the admin's password from the Secret
+# postgres (bridge-init.sh makes it once in .devnet/bridge), the data in its own volume.
+# It runs as the image's own postgres user (70), not root. Published to this machine on
+# 127.0.0.1:15432, for ledger-migrate and the checks.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: postgres}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgres}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+          env:
+            - {name: POSTGRES_USER, value: admin}
+            - {name: POSTGRES_DB, value: ledger}
+            - {name: POSTGRES_PASSWORD_FILE, value: /run/secrets/postgres_admin}
+          ports:
+            - {name: pg, containerPort: 5432}
+          readinessProbe:
+            exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, admin, -d, ledger]}
+            periodSeconds: 2
+          livenessProbe: {tcpSocket: {port: pg}, periodSeconds: 20, failureThreshold: 6}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: secrets, mountPath: /run/secrets, readOnly: true}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: secrets, secret: {secretName: postgres, defaultMode: 0440}}
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app.kubernetes.io/name: postgres}
+  ports:
+    - {name: pg, port: 5432}
+---
+# PostgreSQL on this machine only (infra/k8s/kind.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-host
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: postgres}
+  ports:
+    - {name: pg, port: 5432, nodePort: 31432}

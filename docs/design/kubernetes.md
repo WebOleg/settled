@@ -1,8 +1,9 @@
 # Design: the devnet on Kubernetes
 
-Stage 6 runs the devnet on a local Kubernetes cluster, the same system as the compose
-files run, so CI can start it and run the end-to-end tests on every push. This document
-describes what is in place; it grows as each part of the devnet moves.
+The devnet runs on a local Kubernetes cluster: the L1, the L2, the bridge and
+observability, each in a namespace of its own, the same way on a Mac and on a CI runner.
+`make up` makes the cluster and starts every part in order; `make down` stops its node
+and keeps every volume. This document describes how.
 
 ## The cluster
 
@@ -46,11 +47,11 @@ in CI, with nothing installed by hand. `kubectl` runs only with the devnet's con
 |---|---|
 | Restricted Pod Security everywhere | The API server's admission configuration ([policies/admission.yaml](../../infra/k8s/policies/admission.yaml)) enforces the restricted Pod Security Standard on every namespace that does not say otherwise, as the Kubernetes tutorial on cluster-level Pod Security sets it up on kind; only `kube-system` and kind's storage provisioner are exempt. Each of the devnet's namespaces also labels itself to enforce, audit and warn on it, pinned to v1.37. Restricted means no root, no privilege escalation, every capability dropped, the runtime's seccomp profile, no host namespaces, ports or paths. |
 | No traffic by default | Each namespace has a network policy that denies all traffic in and out, and one that allows DNS to the cluster's DNS only ([network-policies.yaml](../../infra/k8s/base/network-policies.yaml)). A workload that needs a connection gets a policy naming both ends and the port. kind enforces network policies with kube-network-policies. |
-| One namespace per part | `settled-l1`, `settled-l2`, `settled-bridge`, `settled-obs`, as the compose projects are ([namespaces.yaml](../../infra/k8s/base/namespaces.yaml)). |
+| One namespace per part | `settled-l1`, `settled-l2`, `settled-bridge`, `settled-obs` ([namespaces.yaml](../../infra/k8s/base/namespaces.yaml)). |
 
 ## The L1
 
-The local L1 runs on the cluster as it runs in compose ([infra/k8s/l1](../../infra/k8s/l1/kustomization.yaml)),
+The local L1 ([infra/k8s/l1](../../infra/k8s/l1/kustomization.yaml)) runs
 from the same pinned images and the same genesis settings
 ([values.env](../../infra/devnet/l1/values.env), loaded as a ConfigMap):
 
@@ -60,7 +61,7 @@ from the same pinned images and the same genesis settings
 | geth, beacon node, validator client | StatefulSets, one replica each, each with its volume; geth initialises its database from the genesis before it starts. The validator client keeps its slashing protection database next to its keystores and is the only one that mounts the genesis volume writable. One replica only, ever: two clients with the same keys would sign twice. |
 | Unprivileged | Every container runs as user 10001, with a read-only root file system, every capability dropped and the runtime's seccomp profile; what a client writes goes to its volume or to `/tmp`, an empty volume. |
 | Connections | The beacon node reaches geth's engine API, the validator client the beacon node's API, and nothing else is open between pods. This machine reaches JSON-RPC and the beacon API through the node's published ports; that traffic arrives from the Docker network's gateway, outside the cluster, so a policy lets it in from outside the cluster only (every address but the pods', `10.244.0.0/16`, pinned in [kind.yaml](../../infra/k8s/kind.yaml)), to those ports only. The kubelet's probes come from the pod's own node, which network policies always allow. |
-| Ports | While the devnet moves onto the cluster, it publishes its services on the compose devnet's ports plus 30000 (`127.0.0.1:38545`, `38546`, `34000`), so both run at once and every check runs against either. |
+| Ports | The services this machine reaches are published through node ports on `127.0.0.1` only, on the devnet's own ports: `8545`, `8546`, `4000` ([kind.yaml](../../infra/k8s/kind.yaml)). |
 
 Workloads are held to more than the restricted standard asks, by
 [cmd/k8s-lint](../../cmd/k8s-lint/main.go) in `make check`: every image pinned by
@@ -72,7 +73,7 @@ for the service `geth`, and geth reads it as its own `--port`.
 
 ## The L2
 
-The devnet L2 runs on the cluster as it runs in compose ([infra/k8s/l2](../../infra/k8s/l2/kustomization.yaml)),
+The devnet L2 ([infra/k8s/l2](../../infra/k8s/l2/kustomization.yaml)) runs
 from the same pinned images, on the cluster's L1, made by
 [k8s-l2.sh](../../scripts/k8s/k8s-l2.sh):
 
@@ -83,7 +84,21 @@ from the same pinned images, on the cluster's L1, made by
 | Batcher, proposer | StatefulSets of one replica, ever: two on one key would race for its nonces. The proposer reads its roots from the verifier, not from the sequencer. |
 | Keys and secrets | Each role key is in a Secret of its own, read by the one workload that signs with it: the deployer's by the Job, the sequencer's by the sequencer's op-node, the batcher's and the proposer's by theirs. Each pair's engine API secret and each op-node's node key are made once for this cluster's L2 (`.devnet/k8s/l2`, mode 600). |
 | Unprivileged | Every container runs as user 10001, with a read-only root file system, every capability dropped and the runtime's seccomp profile, though the images default to root. |
-| Connections | Each one names both ends and the port, as compose's network allowed them: the rollup nodes and the batcher, the proposer and the deploy Job to geth's JSON-RPC, the rollup nodes to the beacon node's API, which the L1's own policies let in from those pods only; within the L2, the engine API from its op-node only. This machine reaches JSON-RPC and op-node's API through node ports on the compose devnet's ports plus 30000 (`127.0.0.1:48545`, `49545`, `58545`, `59545`). |
+| Connections | Each one names both ends and the port: the rollup nodes and the batcher, the proposer and the deploy Job to geth's JSON-RPC, the rollup nodes to the beacon node's API, which the L1's own policies let in from those pods only; within the L2, the engine API from its op-node only. This machine reaches JSON-RPC and op-node's API through node ports, `127.0.0.1:18545`, `19545`, `28545`, `29545`. |
+
+## The bridge and observability
+
+The bridge ([infra/k8s/bridge](../../infra/k8s/bridge/kustomization.yaml)) and
+observability ([infra/k8s/observability](../../infra/k8s/observability/kustomization.yaml))
+run as StatefulSets of one replica each, started by
+[k8s-bridge.sh](../../scripts/k8s/k8s-bridge.sh) and [k8s-obs.sh](../../scripts/k8s/k8s-obs.sh):
+
+| Part | How |
+|---|---|
+| Ledger | PostgreSQL in its own volume, as the image's own user; migrated from this machine on `127.0.0.1:15432` by `ledger-migrate`, which gives each service a login of its own. |
+| kms-dev, the signer, the payer, the indexer | Each reads its passwords, access keys and certificates from a Secret of its own, made from `.devnet/bridge`; the vault's deployment record, without keys, from the ConfigMap `vault-record`. kms-dev's API is reached by the signer, and by its admin on `127.0.0.1:14599`; the signer by the payer, over TLS with its client certificate; the L2 by the payer (the sequencer) and the indexer (the verifier). |
+| Observability | Prometheus, Alertmanager and Grafana read `infra/observability` as ConfigMaps; a part whose configuration changed is started again. Prometheus reaches each metrics port of the devnet, which a policy on the other side lets it in to; Grafana, Prometheus and Alertmanager are on `127.0.0.1:3000`, `9090`, `9093`. |
+| Images built here | kms-dev, the deposit indexer, the withdrawal signer and payer and the vault exporter are built on the builder behind the egress proxy and pushed to the cluster's own registry, `settled-registry-local`, on the closed network, which the builder reaches directly ([buildkitd.toml](../../infra/egress/buildkitd.toml)) and the node pulls from. A manifest names such an image without a digest, since each build has its own; the script that applies it pins it by the digest it was pushed with, and holds the result to every rule of `cmd/k8s-lint`, the digest rule included, before it applies it. |
 
 The OP Stack's images carry a signed SLSA provenance, which `make check-vuln` checks for
 each of them: built and signed by the image workflows of `ethereum-optimism/factory` at
@@ -102,11 +117,13 @@ version, both in the signing certificate and in the provenance.
 | With the cache stopped, the node cannot pull an image from Docker Hub; an image from another registry is refused at the node and by `make check-k8s` | the step that made the cache the only way in, and `cmd/k8s-lint`'s tests |
 | A privileged pod and a pod that may run as root are refused, in each namespace and in a new one with no label; a restricted pod is admitted | `make k8s-check` |
 | Two pods in one namespace cannot reach each other until a policy names both ends and the port; then they can, by name; a pod in another namespace still cannot | `make k8s-check` |
-| The L1 on the cluster passes the same `l1-check` as in compose, finalizes, includes a blob transaction, and every pod runs unprivileged | `make k8s-l1-check` |
+| The L1 on the cluster passes `l1-check`, finalizes, includes a blob transaction, and every pod runs unprivileged | `make k8s-l1-check` |
 | Every L1 pod deleted, the chain goes on from its volumes, its genesis kept | `make k8s-l1-check` |
-| The L2 on the cluster passes the same `l2-check` as in compose, on the cluster's L1: blocks, blobs on the L1, the verifier's peer IDs, chain and state | `make k8s-l2-check` |
+| The L2 on the cluster passes `l2-check` on the cluster's L1: blocks, blobs on the L1, the verifier's peer IDs, chain and state | `make k8s-l2-check` |
 | Every L2 pod runs unprivileged; a pod in another namespace, let out on 8545 by its own policy, is refused by op-reth's | `make k8s-l2-check` |
 | Each OP Stack image was built by OP Labs' image workflows from its release tag | `make check-vuln` |
+| The bridge and observability start on the cluster, every image built here pinned by the digest it was pushed with, every target scraped, every panel with data | `make bridge-up`, `make obs-up`, `make obs-check` |
+| A deposit is credited once final, a withdrawal paid and settled, the ledger reconciled with the chain to the wei | `make deposit-check`, `make withdrawal-check`, `make bridge-check` |
 | This machine reaches JSON-RPC and the beacon API; a pod in another namespace, let out on 8545 by its own policy, is refused by geth's | `make k8s-l1-check` |
 
 ## Known limits
