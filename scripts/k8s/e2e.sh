@@ -2,13 +2,16 @@
 # The devnet end to end, as CI runs it on every push to main (.github/workflows/e2e.yml)
 # and anyone can here: make up from nothing on a new cluster, then each part shown to
 # work and to hold to its rules: the cluster's admission of signed images only, Pod
-# Security and network policies, isolation and unprivileged pods on the L1 and the L2, the ledger reconciled with the chain to the wei, a deposit credited once
-# final, a withdrawal paid by the payer through the signer and kms-dev and settled once
-# final, and the two drills, an alert firing and clearing for a stopped batcher and a
-# stopped PostgreSQL. The ledger can be reconciled only once the vault's deployment is
-# final, which takes two L1 epochs after it is batched: that is waited for. With
-# --diagnose, prints what a failed run leaves to look at: every pod and the last lines
-# of each one not ready.
+# Security and network policies, isolation and unprivileged pods on the L1 and the L2,
+# the ledger reconciled with the chain to the wei, a deposit credited once final, a
+# withdrawal paid by the payer through the signer and kms-dev and settled once final,
+# the two alert drills (an alert firing and clearing for a stopped batcher and a stopped
+# PostgreSQL), and the incident drills (docs/drills): an L2 transaction forced in
+# through the L1, a wrong proposal blacklisted by the guardian, the verifier rebuilt
+# from the L1 with peer-to-peer off. The ledger can be reconciled only once the vault's
+# deployment is final, which takes two L1 epochs after it is batched: that is waited
+# for. With --diagnose, prints what a failed run leaves to look at: every pod and the
+# last lines of each one not ready.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -48,5 +51,5 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill status; do step "$target"; done
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal drill-verifier-rebuild status; do step "$target"; done
 echo "e2e: ok in $(( ($(date +%s) - started) / 60 )) min"

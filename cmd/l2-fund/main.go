@@ -22,7 +22,8 @@ import (
 const mnemonicEnv = "SETTLED_DEVNET_MNEMONIC"
 
 // Target balances on the L1. The deployer pays for every contract of the deployment;
-// the others pay for batches, output roots and dispute bonds over a long devnet run.
+// the others pay for batches, output roots and dispute bonds over a long devnet run; the
+// guardian for blacklisting a wrong dispute game (scripts/drills/bad-proposal.sh).
 var targets = []struct {
 	role  rolekeys.Role
 	ether int64
@@ -31,6 +32,7 @@ var targets = []struct {
 	{rolekeys.Batcher, 20},
 	{rolekeys.Proposer, 20},
 	{rolekeys.Challenger, 20},
+	{rolekeys.Guardian, 5},
 }
 
 func main() {

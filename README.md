@@ -88,7 +88,7 @@ flowchart TB
 
   proposer["op-proposer"]
 
-  subgraph L1["L1: proof of stake, chain 3151908, 6 s slots"]
+  subgraph L1["L1: proof of stake, chain 3151908, 3 s slots"]
     direction LR
     vc["Lighthouse validator<br/>64 validators"]
     beacon["Lighthouse beacon node<br/>blobs, safe, finalized"]
@@ -115,7 +115,7 @@ batches back from the L1, so a block moves through three states:
 |---|---|---|
 | unsafe | Built by the sequencer; the verifier has it from gossip | The sequencer alone |
 | safe | Derived from a batch on the L1 | The L1; every node derives the same block |
-| finalized | Its batch is in a finalized L1 block | L1 finality, two to three epochs (about 7 to 10 minutes here) |
+| finalized | Its batch is in a finalized L1 block | L1 finality, two to three epochs (about 3 to 5 minutes here) |
 
 Whenever the finalized L2 head has moved, at most once a minute, the proposer takes that
 state from the verifier and posts it to the L1 as a dispute game. Withdrawals are proven against those games.
@@ -248,7 +248,7 @@ make e2e
 
 runs the devnet end to end, as CI does on every push to `main`: `make up` on a new
 cluster, the checks above, the ledger reconciled with the chain, a deposit, a withdrawal
-and the drills; about an hour.
+and the drills; under an hour.
 
 ## Checks
 

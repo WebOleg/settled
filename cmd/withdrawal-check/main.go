@@ -13,7 +13,7 @@
 //
 // It records the request as the requester, who can hold a balance and record a
 // withdrawal and nothing else, and reads the ledger as the auditor, who can only read.
-// The run takes two finalities: about half an hour on the devnet.
+// The run takes two finalities: about a quarter of an hour on the devnet.
 package main
 
 import (

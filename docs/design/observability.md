@@ -46,7 +46,7 @@ alert fires.
 | Choice | Reason |
 |---|---|
 | Metrics ports not published | Metrics reveal balances, peers and internals. Only Prometheus reads them, each port let in for it alone; only Prometheus itself is published, on 127.0.0.1:9090. |
-| Scrape every 5 s | The L2 makes a block every 2 s and the L1 a slot every 6 s. The usual 15 s would hide most of what happens between two scrapes. |
+| Scrape every 5 s | The L2 makes a block every 2 s and the L1 a slot every 3 s. The usual 15 s would hide most of what happens between two scrapes. |
 | Labels `chain`, `role`, `node` on every target | Dashboards and alerts group by them: the same metric from the sequencer and the verifier is compared by `node`. The first version called the first one `layer`, which collided with op-node's own `layer` label (`l1`, `l2`, `l1_origin`): Prometheus renamed op-node's to `exported_layer`. Target labels must not reuse a name the client already uses. Renaming the label also left the old series in the database until retention drops them, so every query names its chain (`chain="l2"`); a series without the label is never shown. |
 | Prometheus v3.16.0, pinned by digest | The current stable release. Its config is checked with the `promtool` of the same image before every start. |
 | Seven days of retention in a Docker volume | Enough for a week of devnet history; `make reset` deletes it with the chain it describes. |
@@ -80,7 +80,7 @@ dashboard follows three rules:
 | L2 makes blocks | The sequencer makes about 30 blocks a minute (one every 2 s). | Fewer than 25. |
 | Batches reach the L1 | Less than 3 minutes of L2 blocks are not yet confirmed by the L1 (unsafe head minus safe head, 2 s a block); normally under one, as a batch goes out every 30 s. | Batches are not reaching the L1. |
 | Verifier keeps up | The verifier is fewer than 5 blocks behind the sequencer. | It has fallen behind. |
-| Proposals are made | The proposer posted a state to the L1 less than 15 minutes ago; it does about every 6. | Older. |
+| Proposals are made | The proposer posted a state to the L1 less than 15 minutes ago; it does about every 3. | Older. |
 | L1 finalizes | The L1 finalized block is fewer than 160 blocks (5 epochs) behind its head; normally about 64 to 96. | Finality has stalled. |
 | Operators have funds | The batcher and the proposer each hold at least 1 ETH on the L1. | One of them is running out. |
 | Vault holds what it owes | The vault holds at least the ETH its deposits account for, to the wei. | It holds less. |

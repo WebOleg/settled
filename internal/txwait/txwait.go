@@ -19,7 +19,7 @@ type ReceiptReader interface {
 	TransactionReceipt(ctx context.Context, txHash common.Hash) (*types.Receipt, error)
 }
 
-// PollInterval is how often Receipt asks for the receipt. The local L1 has 6 s slots.
+// PollInterval is how often Receipt asks for the receipt. The local L1 has 3 s slots.
 const PollInterval = 2 * time.Second
 
 // indexing is the error geth answers a receipt query with while it is still indexing

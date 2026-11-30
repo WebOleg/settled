@@ -18,7 +18,7 @@ L1="${L1_EL:-http://127.0.0.1:8545}"
 VER_EL="${L2_VER_EL:-http://127.0.0.1:28545}"
 VER_NODE="${L2_VER_NODE:-http://127.0.0.1:29545}"
 EXPECTED_CHAIN_ID="0x66a44" # 420420
-LOOKBACK=50                 # L1 blocks searched for batches, 5 min at 6 s
+LOOKBACK=100                # L1 blocks searched for batches, 5 min at 3 s
 
 root="$(git rev-parse --show-toplevel)"
 batcher="$(jq -r '.[] | select(.role == "batcher") | .address' "$root/.devnet/l2/keys/addresses.json" | tr 'A-F' 'a-f')"

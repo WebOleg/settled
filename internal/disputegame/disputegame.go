@@ -5,8 +5,10 @@ package disputegame
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
@@ -185,4 +187,77 @@ func OutputAt(ctx context.Context, el *rpc.Client, number uint64, slots ...commo
 // SuperRoot is the super root a game at timestamp should claim for this output.
 func (r Rollup) SuperRoot(timestamp uint64, o Output) common.Hash {
 	return outputroot.SuperV1(timestamp, []outputroot.ChainOutput{{ChainID: r.L2ChainID, Output: o.Root}})
+}
+
+// Registry is the AnchorStateRegistry a game reports, the contract that decides whether a
+// game may be used for withdrawals.
+func Registry(ctx context.Context, c chaincall.Caller, game common.Address) (common.Address, error) {
+	w, err := chaincall.Word(ctx, c, game, "anchorStateRegistry()")
+	if err != nil {
+		return common.Address{}, err
+	}
+	return chaincall.AddressOf(w)
+}
+
+// Blacklisted reports whether the guardian has blacklisted game in registry.
+func Blacklisted(ctx context.Context, c chaincall.Caller, registry, game common.Address) (bool, error) {
+	ws, err := chaincall.Words(ctx, c, registry, "isGameBlacklisted(address)", chaincall.AddressWord(game))
+	if err != nil {
+		return false, err
+	}
+	return chaincall.UintOf(ws[0]).Sign() != 0, nil
+}
+
+// ClaimValid reports whether registry holds game's root claim valid: a proper,
+// respected, finalized game, which a withdrawal may be finalized against.
+func ClaimValid(ctx context.Context, c chaincall.Caller, registry, game common.Address) (bool, error) {
+	ws, err := chaincall.Words(ctx, c, registry, "isGameClaimValid(address)", chaincall.AddressWord(game))
+	if err != nil {
+		return false, err
+	}
+	return chaincall.UintOf(ws[0]).Sign() != 0, nil
+}
+
+// Window is when a game resolved and how long after that the registry waits before
+// the game counts as finalized: the guardian's time to blacklist a wrong one.
+type Window struct {
+	ResolvedAt    uint64
+	FinalityDelay uint64
+}
+
+// Closes is the first time at which the game is finalized unless it is blacklisted.
+func (w Window) Closes() uint64 { return w.ResolvedAt + w.FinalityDelay + 1 }
+
+// ReadWindow returns game's resolution time and registry's finality delay.
+func ReadWindow(ctx context.Context, c chaincall.Caller, registry, game common.Address) (Window, error) {
+	var w Window
+	r, err := chaincall.Word(ctx, c, game, "resolvedAt()")
+	if err != nil {
+		return w, err
+	}
+	d, err := chaincall.Word(ctx, c, registry, "disputeGameFinalityDelaySeconds()")
+	if err != nil {
+		return w, err
+	}
+	w.ResolvedAt, w.FinalityDelay = chaincall.UintOf(r).Uint64(), chaincall.UintOf(d).Uint64()
+	return w, nil
+}
+
+// BlacklistCall is the call data of AnchorStateRegistry.blacklistDisputeGame(game),
+// which only the guardian may send.
+func BlacklistCall(game common.Address) []byte {
+	w := chaincall.AddressWord(game)
+	return append(chaincall.Selector("blacklistDisputeGame(address)"), w[:]...)
+}
+
+// SuperExtraData is the extra data of a super root game at timestamp for one chain:
+// version 1, the timestamp as 8 bytes, the chain id as 32 bytes and its output root.
+// The game's root claim is the keccak256 of it (outputroot.SuperV1).
+func SuperExtraData(timestamp, chainID uint64, output common.Hash) []byte {
+	b := make([]byte, 0, 1+8+64)
+	b = append(b, 1)
+	b = binary.BigEndian.AppendUint64(b, timestamp)
+	id := common.BigToHash(new(big.Int).SetUint64(chainID))
+	b = append(b, id[:]...)
+	return append(b, output[:]...)
 }

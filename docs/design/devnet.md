@@ -29,7 +29,7 @@ A proof-of-stake network started from genesis, with the clients and settings bel
 
 | Setting | Value | Mainnet | Why |
 |---|---|---|---|
-| Slot duration | 6 s | 12 s | Finality arrives in about half the time, which keeps finality tests short. Blocks, attestations and finality work the same way. |
+| Slot duration | 3 s | 12 s | Finality arrives in a quarter of the time, which keeps finality tests and the end-to-end run in CI short. Blocks, attestations and finality work the same way. The L2's 2 s blocks stay faster than the L1's slots, as the OP Stack expects. |
 | Validators | 64 | about one million | Enough for a valid chain; keeps memory and start-up time low |
 | Peers | none | many | One node per layer; there is no one to connect to |
 | Beacon node mode | `--supernode` | optional | With PeerDAS a node must hold the blob data columns. A single node has to hold all of them, or blob data would be unavailable. |
@@ -122,7 +122,7 @@ Dispute and withdrawal timings, set in the intent's `globalDeployOverrides`:
 | `preimageOracleChallengePeriod` | 30 s | 1 day | Challenging a large preimage proposal |
 | `faultGameWithdrawalDelay` | 60 s | 7 days | Withdrawing a bond from DelayedWETH |
 
-All six differ from production, so a withdrawal completes in about 15 minutes instead of
+All six differ from production, so a withdrawal completes in under 10 minutes instead of
 more than a week; most of that is waiting for the L1 to finalize the batches. The
 contracts are the same; only the numbers change. Two relations are checked by the
 contracts and by a unit test in [internal/l2intent](../../internal/l2intent): twice the
@@ -275,7 +275,7 @@ against such a claim once its game has resolved.
 | Game type 5, `SUPER_PERMISSIONED_CANNON` | The type the deployment respects. Only the proposer can create a game, and the game resolves for the proposer the moment it is created: it has no clock, no bond and no challenge step. A wrong root is removed by the guardian, who blacklists the game in the AnchorStateRegistry during the finality delay, before any withdrawal can use it. Safety rests on the proposer and on someone checking every game in time. |
 | `--superroot-rpcs` pointing at the verifier's op-node | Game type 5 needs super roots, and op-node serves `superroot_atTimestamp` for a single chain. The proposer reads from the node that derives the chain from the L1, not from the sequencer that built it, so it never proposes what only the sequencer has seen. |
 | Finalized L2 only (`--allow-non-finalized` off) | A proposal covers only blocks whose batches are in finalized L1 blocks, so an L1 reorg cannot invalidate it. The first game appears once the L1 has finalized, about 10 minutes after a new devnet starts. |
-| `--proposal-interval=60s` | Differs from production, where a proposal is made about once an hour; each game costs L1 gas. It is a minimum: a game is made only when the finalized L2 head has moved, and L1 finality moves in steps of an epoch or two, so games come about every 6 minutes here, about 200 L2 blocks apart. |
+| `--proposal-interval=60s` | Differs from production, where a proposal is made about once an hour; each game costs L1 gas. It is a minimum: a game is made only when the finalized L2 head has moved, and L1 finality moves in steps of an epoch or two, so games come about every 3 minutes here, about 100 L2 blocks apart. |
 | `--num-confirmations=4` | As for the batcher: this L1 does not reorg on its own. |
 | The key in a Secret of its own | As for the batcher and the sequencer: only this pod gets it, and it is not in a manifest or the process list. |
 | The factory address in a ConfigMap | It changes with every deployment; `k8s-l2.sh` keeps it from the deployment's `l1-addresses.json`. It is not a secret. |
@@ -321,7 +321,7 @@ block.
 ## L2: withdrawals
 
 `make l2-withdraw` takes 0.1 ETH of the devnet user back from the L2 to the L1, with
-[cmd/l2-withdraw](../../cmd/l2-withdraw). It takes about 15 minutes, most of it waiting
+[cmd/l2-withdraw](../../cmd/l2-withdraw). It takes under 10 minutes, most of it waiting
 for the L1 to finalize the block that holds the withdrawal, because the proposer only
 proposes finalized state.
 

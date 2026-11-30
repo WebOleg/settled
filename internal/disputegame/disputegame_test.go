@@ -3,6 +3,11 @@ package disputegame
 import (
 	"errors"
 	"testing"
+
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/WebOleg/settled/internal/outputroot"
 )
 
 func rollup() Rollup {
@@ -39,5 +44,19 @@ func TestBlockAtRejectsOtherTimes(t *testing.T) {
 func TestStatusName(t *testing.T) {
 	if StatusName(DefenderWins) != "DEFENDER_WINS" || StatusName(9) != "status 9" {
 		t.Fatal("unexpected status names")
+	}
+}
+
+// The extra data of a super game hashes to the super root the game claims, as the
+// game's initialize checks.
+func TestSuperExtraDataHashesToTheSuperRoot(t *testing.T) {
+	out := common.HexToHash("0x0102030405060708091011121314151617181920212223242526272829303132")
+	data := SuperExtraData(1_700_000_000, 901, out)
+	if len(data) != 1+8+64 {
+		t.Fatalf("extra data is %d bytes, want 73", len(data))
+	}
+	want := outputroot.SuperV1(1_700_000_000, []outputroot.ChainOutput{{ChainID: 901, Output: out}})
+	if got := crypto.Keccak256Hash(data); got != want {
+		t.Fatalf("keccak256(extra data) = %s, want the super root %s", got, want)
 	}
 }

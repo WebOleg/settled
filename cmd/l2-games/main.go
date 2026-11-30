@@ -7,7 +7,14 @@
 // block hash from the verifier's execution client, the storage root of the
 // L2ToL1MessagePasser from eth_getProof, and from those the output root and the super
 // root. The output root is also compared with what the verifier's op-node reports. So a
-// proposal is accepted only if two independent sources agree with it. It needs no key.
+// proposal is accepted only if two independent sources agree with it.
+//
+// A game whose root is wrong fails the check unless the guardian has blacklisted it in
+// the AnchorStateRegistry: then no withdrawal can be finalized against it, and it is
+// reported as handled. With -blacklist, this command is the guardian's response too: it
+// blacklists each wrong game it finds with the guardian's key (.devnet/l2/keys), and
+// fails if that lands after the game would have counted as final. Without -blacklist it
+// needs no key.
 package main
 
 import (
@@ -16,6 +23,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"time"
@@ -27,6 +35,7 @@ import (
 
 	"github.com/WebOleg/settled/internal/disputegame"
 	"github.com/WebOleg/settled/internal/rolekeys"
+	"github.com/WebOleg/settled/internal/txsend"
 )
 
 // GameType is the respected game type the proposer creates: SUPER_PERMISSIONED_CANNON.
@@ -37,14 +46,15 @@ func main() {
 	l2URL := flag.String("l2", "http://127.0.0.1:28545", "verifier execution JSON-RPC on the L2")
 	nodeURL := flag.String("node", "http://127.0.0.1:29545", "verifier op-node RPC")
 	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "files of the L2 deployment, written by make l2-up")
-	rolesFile := flag.String("roles", ".devnet/l2/keys/"+rolekeys.AddressesFile, "role addresses written by make l2-keys")
+	keys := flag.String("keys", ".devnet/l2/keys", "role keys and addresses written by make l2-keys")
+	blacklist := flag.Bool("blacklist", false, "blacklist each wrong game with the guardian's key")
 	wait := flag.Duration("wait", 0, "how long to wait for the first game")
 	last := flag.Int("last", 5, "how many of the most recent games to check")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), *wait+2*time.Minute)
 	defer cancel()
-	failed, total, err := run(ctx, *l1URL, *l2URL, *nodeURL, *dir, *rolesFile, *wait, *last)
+	failed, total, err := run(ctx, *l1URL, *l2URL, *nodeURL, *dir, *keys, *blacklist, *wait, *last)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "l2-games: FAIL: %v\n", err)
 		os.Exit(1)
@@ -56,7 +66,8 @@ func main() {
 	fmt.Printf("l2-games: ok, %d games checked\n", total)
 }
 
-func run(ctx context.Context, l1URL, l2URL, nodeURL, dir, rolesFile string, wait time.Duration, last int) (int, int, error) {
+func run(ctx context.Context, l1URL, l2URL, nodeURL, dir, keys string, blacklist bool, wait time.Duration, last int) (int, int, error) {
+	rolesFile := filepath.Join(keys, rolekeys.AddressesFile)
 	contracts := map[string]common.Address{}
 	if err := readJSON(filepath.Join(dir, "l1-addresses.json"), &contracts); err != nil {
 		return 0, 0, err
@@ -122,11 +133,18 @@ func run(ctx context.Context, l1URL, l2URL, nodeURL, dir, rolesFile string, wait
 		}
 		problems, summary := checkGame(ctx, g, proposer, rollup, l2, node)
 		if len(problems) > 0 {
-			fmt.Printf("FAIL  game %-3d %s\n", i, summary)
+			handled, note := wrongGame(ctx, l1, g, blacklist, keys)
+			verdict := "FAIL "
+			if handled {
+				verdict = "ok   "
+			} else {
+				failed++
+			}
+			fmt.Printf("%s game %-3d %s\n", verdict, i, summary)
 			for _, p := range problems {
 				fmt.Printf("        %s\n", p)
 			}
-			failed++
+			fmt.Printf("        %s\n", note)
 			continue
 		}
 		fmt.Printf("ok    game %-3d %s\n", i, summary)
@@ -190,6 +208,57 @@ func checkGame(ctx context.Context, g disputegame.Game, proposer common.Address,
 		problems = append(problems, fmt.Sprintf("root claim %s, recomputed %s", g.RootClaim, want))
 	}
 	return problems, summary
+}
+
+// wrongGame answers for a game whose root is wrong: handled if the guardian has
+// blacklisted it, or blacklists it now with -blacklist, in time; not handled otherwise.
+// The note says which, and when the game counts, or would have counted, as final.
+func wrongGame(ctx context.Context, l1 *ethclient.Client, g disputegame.Game, blacklist bool, keys string) (bool, string) {
+	registry, err := disputegame.Registry(ctx, l1, g.Proxy)
+	if err != nil {
+		return false, err.Error()
+	}
+	window, err := disputegame.ReadWindow(ctx, l1, registry, g.Proxy)
+	if err != nil {
+		return false, err.Error()
+	}
+	done, err := disputegame.Blacklisted(ctx, l1, registry, g.Proxy)
+	if err != nil {
+		return false, err.Error()
+	}
+	if done {
+		valid, err := disputegame.ClaimValid(ctx, l1, registry, g.Proxy)
+		if err != nil {
+			return false, err.Error()
+		}
+		if valid {
+			return false, "blacklisted, yet the registry holds its claim valid"
+		}
+		return true, "blacklisted by the guardian: the registry holds its claim invalid, no withdrawal can be finalized against it"
+	}
+	if !blacklist {
+		return false, fmt.Sprintf("not blacklisted: it counts as final from L1 time %d, %d s after it resolved", window.Closes(), window.FinalityDelay+1)
+	}
+	key, err := rolekeys.Load(keys, rolekeys.Guardian)
+	if err != nil {
+		return false, fmt.Sprintf("the guardian's key: %v", err)
+	}
+	receipt, err := txsend.Send(ctx, l1, key, registry, new(big.Int), disputegame.BlacklistCall(g.Proxy))
+	if err != nil {
+		return false, fmt.Sprintf("blacklist: %v", err)
+	}
+	header, err := l1.HeaderByNumber(ctx, receipt.BlockNumber)
+	if err != nil {
+		return false, err.Error()
+	}
+	if done, err = disputegame.Blacklisted(ctx, l1, registry, g.Proxy); err != nil || !done {
+		return false, fmt.Sprintf("blacklist tx %s included, but the registry does not hold the game blacklisted (%v)", receipt.TxHash, err)
+	}
+	if header.Time >= window.Closes() {
+		return false, fmt.Sprintf("blacklisted in L1 block %s at time %d, after the game counted as final at %d", receipt.BlockNumber, header.Time, window.Closes())
+	}
+	return true, fmt.Sprintf("blacklisted by the guardian in L1 block %s, %d s after it resolved, %d s before it would have counted as final (tx %s)",
+		receipt.BlockNumber, header.Time-window.ResolvedAt, window.Closes()-header.Time, receipt.TxHash)
 }
 
 func short(h common.Hash) string { s := h.Hex(); return s[:10] + "..." + s[len(s)-4:] }

@@ -35,7 +35,7 @@ for pair in "l1:geth" "l1:beacon" "l1:validator" "l2:op-reth" "l2:op-node" "l2:o
 done
 
 echo
-echo "L1 (6 s slots)"
+echo "L1 (3 s slots)"
 if head="$(call "$L1_EL" eth_blockNumber '[]')" && [ -n "$head" ] && [ "$head" != "null" ]; then
   safe="$(call "$L1_EL" eth_getBlockByNumber '["safe", false]' | jq -r '.number' 2>/dev/null || echo "")"
   final="$(call "$L1_EL" eth_getBlockByNumber '["finalized", false]' | jq -r '.number' 2>/dev/null || echo "")"

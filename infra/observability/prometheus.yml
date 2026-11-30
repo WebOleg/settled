@@ -1,5 +1,5 @@
 # Every client of the devnet, scraped every 5 s: the L2 makes a block every 2 s and the
-# L1 a slot every 6 s, so a 15 s default would hide most of what happens. Each target
+# L1 a slot every 3 s, so a 15 s default would hide most of what happens. Each target
 # carries the chain it belongs to (l1, l2), its role and, where there are two, the node,
 # which dashboards and alerts group by. The label is called chain, not layer: op-node
 # has its own layer label, which a target label of that name would rename away.

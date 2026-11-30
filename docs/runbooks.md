@@ -63,7 +63,7 @@ Do:
 
 ## ProposalsStalled
 
-The proposer has not posted a state to the L1 for 15 minutes; normally about every 6.
+The proposer has not posted a state to the L1 for 15 minutes; normally about every 3.
 Withdrawals cannot be proven against newer states and wait. No funds are at risk.
 
 Look at:
