@@ -8,8 +8,9 @@
 # the two alert drills (an alert firing and clearing for a stopped batcher and a stopped
 # PostgreSQL), and the incident drills (docs/drills): an L2 transaction forced in
 # through the L1, a wrong proposal blacklisted by the guardian, the verifier rebuilt
-# from the L1 with peer-to-peer off; and the Karst hard fork, scheduled after genesis,
-# shown activated (docs/upgrades). The ledger can be reconciled only once the vault's
+# from the L1 with peer-to-peer off; the L2 started on the previous node release and
+# upgraded to the current one while it runs; and the Karst hard fork, scheduled after
+# genesis, shown activated (docs/upgrades). The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
 # last lines of each one not ready.
@@ -38,7 +39,10 @@ step() {
 }
 
 started=$(date +%s)
-for target in up k8s-check k8s-l1-check k8s-l2-check; do step "$target"; done
+# The L2 starts on the node release before the current one, and is upgraded to it on the
+# running chain before the bridge's checks, the drills and the fork run on it.
+L2_RELEASE=previous step up
+for target in k8s-check k8s-l1-check k8s-l2-check l2-upgrade; do step "$target"; done
 
 want="$(jq -r '.block' .devnet/vault/record/deployment.json)"
 n=0

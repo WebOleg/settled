@@ -1,0 +1,25 @@
+# The L2 on the node release before the one the devnet runs: op-node v1.20.2 and op-reth
+# v2.9.0, each at or above Karst's minimum versions (op-node v1.19.1, op-reth v2.3.3).
+# make e2e starts the L2 on it (L2_RELEASE=previous, scripts/k8s/k8s-l2.sh), then moves
+# every node to the release in ../l2 with scripts/upgrades/l2-node-upgrade.sh, the way an
+# operator upgrades a running chain (docs/upgrades/node-release.md). Nothing else differs:
+# the same manifests, with the two images of each pair replaced.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../l2
+patches:
+  - target: {kind: StatefulSet, name: op-reth}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/initContainers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-reth:v2.9.0@sha256:8a3a7dba2beb6a4446b570b0c55cae83c7406bcd7e5c6492b0de9559f94e96de"}
+      - {op: replace, path: /spec/template/spec/containers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-reth:v2.9.0@sha256:8a3a7dba2beb6a4446b570b0c55cae83c7406bcd7e5c6492b0de9559f94e96de"}
+  - target: {kind: StatefulSet, name: verifier-op-reth}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/initContainers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-reth:v2.9.0@sha256:8a3a7dba2beb6a4446b570b0c55cae83c7406bcd7e5c6492b0de9559f94e96de"}
+      - {op: replace, path: /spec/template/spec/containers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-reth:v2.9.0@sha256:8a3a7dba2beb6a4446b570b0c55cae83c7406bcd7e5c6492b0de9559f94e96de"}
+  - target: {kind: StatefulSet, name: op-node}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-node:v1.20.2@sha256:5403cf20728c7d92ce2dadd50eea9629ea01deaa55415f24dfe4d0ed56f0fbaa"}
+  - target: {kind: StatefulSet, name: verifier-op-node}
+    patch: |-
+      - {op: replace, path: /spec/template/spec/containers/0/image, value: "us-docker.pkg.dev/oplabs-tools-artifacts/images/op-node:v1.20.2@sha256:5403cf20728c7d92ce2dadd50eea9629ea01deaa55415f24dfe4d0ed56f0fbaa"}

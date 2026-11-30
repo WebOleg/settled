@@ -110,7 +110,21 @@ apply_made secret l2-sequencer --from-file=jwt.hex="$state/sequencer/jwt.hex" --
 apply_made secret l2-verifier --from-file=jwt.hex="$state/verifier/jwt.hex" --from-file=p2p.key="$state/verifier/p2p.key"
 for role in sequencer batcher proposer; do role_key "$role"; done
 
-rendered="$(k8s_render infra/k8s/l2)" || fail "the L2's manifests, for the internal registry, do not hold to the rules"
+# L2_RELEASE=previous starts a new L2 on the node release before the current one
+# (infra/k8s/l2-previous), for make e2e to upgrade it by the checklist
+# (scripts/upgrades/l2-node-upgrade.sh). Only a new L2: a running chain never moves back
+# to an older release, whose op-reth may not read the database a newer one wrote.
+manifests=infra/k8s/l2
+if [ "${L2_RELEASE:-}" = previous ]; then
+  if kc -n "$ns" get statefulset op-reth >/dev/null 2>&1; then
+    fail "L2_RELEASE=previous is for a new L2; this one runs, and is not moved back"
+  fi
+  manifests=infra/k8s/l2-previous
+  echo "k8s-l2: a new L2 on the previous node release (infra/k8s/l2-previous)"
+elif [ -n "${L2_RELEASE:-}" ]; then
+  fail "L2_RELEASE is previous or unset, not ${L2_RELEASE}"
+fi
+rendered="$(k8s_render "$manifests")" || fail "the L2's manifests, for the internal registry, do not hold to the rules"
 k8s_apply "$rendered"
 # The Job completes or fails; either ends the wait, which gives up after 15 minutes.
 n=0

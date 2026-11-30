@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check
+.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade
 
 # The devnet runs on the local Kubernetes cluster (docs/design/kubernetes.md); kubectl
 # only ever on its context.
@@ -113,6 +113,9 @@ l2-up: ## Start the L2 on the cluster: its contracts deployed by a Job once, the
 
 l2-check: ## Show that the L2 advances, its batches reach the L1 as blobs, and the verifier agrees
 	@scripts/devnet/l2-check.sh
+
+l2-upgrade: ## Move every L2 node to the release the manifests pin, verifier first, one at a time, each shown in step (docs/upgrades/node-release.md)
+	@scripts/upgrades/l2-node-upgrade.sh
 
 l2-fork-check: ## Show the Karst hard fork, scheduled 1200 s after genesis, activate on both nodes, upgrade the system contracts (docs/upgrades/karst.md)
 	@go run ./cmd/l2-fork-check
