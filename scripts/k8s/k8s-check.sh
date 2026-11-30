@@ -24,6 +24,8 @@ cd "$(git rev-parse --show-toplevel)"
 fail() { echo "k8s-check: FAIL: $*"; exit 1; }
 upstream="$(sed -n 's/^ *image: *\(postgres:[^ ]*@sha256:[0-9a-f]\{64\}\) *$/\1/p' infra/k8s/bridge/postgres.yaml)"
 [ -n "$upstream" ] || fail "no pinned PostgreSQL image in infra/k8s/bridge/postgres.yaml"
+# cosign and the key, in this shell: supply_promote runs in a subshell below.
+supply_up || fail "could not build cosign or read the devnet's key"
 image="$(supply_promote "$upstream")" || fail "could not promote $upstream"
 probe_ns="settled-psa-probe"
 cleanup() {
@@ -145,8 +147,8 @@ echo "== Admission =="
 # The same PostgreSQL, copied from the cache into the internal registry under a name of
 # its own and never signed.
 unsigned="$registry_local/admission-probe/unsigned@${image#*@}"
-supply_cosign ro copy --allow-http-registry --force "settled-registry:5000/library/postgres@${image#*@}" "${unsigned%@*}:probe" >/dev/null 2>&1 \
-  || fail "could not copy the unsigned probe image"
+out="$(supply_cosign ro copy --allow-http-registry --force "settled-registry:5000/library/postgres@${image#*@}" "${unsigned%@*}:probe" 2>&1)" \
+  || fail "could not copy the unsigned probe image: $(printf '%s' "$out" | tail -3)"
 for ns in settled-l1 settled-l2 settled-bridge settled-obs; do
   for ref in "$unsigned" "$(makers_full "$upstream")"; do
     if out="$(pod psa-ok probe restricted | sed "s#image: $image#image: $ref#" | kc -n "$ns" apply --dry-run=server -f - 2>&1)"; then

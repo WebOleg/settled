@@ -39,7 +39,9 @@ SUPPLY_COSIGN=""
 SUPPLY_ARCH=""
 
 # supply_up: cosign for Linux and for this machine (makers.sh), and the key, made if it
-# is not there. Once per run.
+# is not there. Once per shell: a caller that runs supply_built or supply_promote in a
+# subshell, $(...), calls it first, or each subshell builds cosign again and the
+# caller's own supply_cosign has none.
 supply_up() {
   [ -z "$SUPPLY_COSIGN" ] || return 0
   SUPPLY_ARCH="$(docker version -f '{{.Server.Arch}}')" || return 1

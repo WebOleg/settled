@@ -49,6 +49,8 @@ k8s_made() {
 k8s_render() {
   local dir="$1" rendered p name d pins="" map="" ref to
   shift
+  # Here, not in the subshells below, so cosign is built and the key checked once.
+  supply_up || return 1
   rendered="$("$K8S_BIN/kustomize" build "$dir")" || return 1
   for p in "$@"; do
     name="${p%%=*}"
