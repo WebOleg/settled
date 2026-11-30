@@ -55,7 +55,8 @@ recorded="$(kc -n "$ns" get configmap l2-deployment -o jsonpath='{.data.l1-genes
 [ -z "$recorded" ] || [ "$recorded" = "$l1_hash" ] \
   || fail "the L2 on the cluster was deployed on another L1 (genesis $recorded, now $l1_hash); make k8s-l2-reset"
 
-mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+# GNU stat first: on Linux `stat -f` reads the file system, not the file, and succeeds.
+mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 want_mode() { [ "$(mode "$1")" = "$2" ] || fail "$1 has mode $(mode "$1"), want $2"; }
 [ -f "$keys/addresses.json" ] || fail "no role keys; make l2-keys"
 want_mode "$keys" 700

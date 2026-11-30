@@ -77,8 +77,12 @@ exist.
 
 `make check` runs every check. A commit is pushed only after it passes, and CI runs the
 same `make check` again on every push to `main` and every pull request
-([.github/workflows/check.yml](.github/workflows/check.yml)). `make help` lists the
-targets.
+([.github/workflows/check.yml](.github/workflows/check.yml)). On every push to `main`, CI
+also runs the devnet end to end on a new kind cluster, `make e2e`
+([.github/workflows/e2e.yml](.github/workflows/e2e.yml)): `make up` from nothing, the
+cluster's isolation, the ledger reconciled with the chain, a deposit, a withdrawal
+through the payer, the signer and kms-dev, and the drills. A branch under `e2e/` runs it
+before a change reaches `main`. `make help` lists the targets.
 
 | Target | Tool | Fails on |
 |---|---|---|

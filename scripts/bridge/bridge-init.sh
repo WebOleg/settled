@@ -24,7 +24,8 @@ fi
 
 mkdir -p "$dir"
 chmod 700 "$dir"
-mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+# GNU stat first: on Linux `stat -f` reads the file system, not the file, and succeeds.
+mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 for name in postgres-admin indexer payer signer requester auditor ops-a ops-b; do
   file="$dir/$name.txt"
   if [ ! -f "$file" ]; then

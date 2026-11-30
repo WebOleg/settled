@@ -54,6 +54,28 @@ done
 rendered="$(k8s_pin_built infra/k8s/bridge "${pins[@]}")" || fail "the bridge's manifests, pinned, do not hold to the rules"
 kc apply -f - >/dev/null <<<"$rendered"
 k8s_rollout "$ns" 300s postgres kms-dev || fail "the ledger or kms-dev is not ready"
+# Ready in the cluster is not yet reachable here: the node port follows the pod's
+# endpoint a moment later, and until then this machine's connection is reset. Each is
+# waited for by what it speaks: PostgreSQL answers an SSLRequest with one byte (S or N),
+# kms-dev answers HTTP with a status.
+pg_answers() {
+  local reply=""
+  exec 3<>/dev/tcp/127.0.0.1/15432 || return 1
+  printf '\000\000\000\010\004\322\026\057' >&3
+  IFS= read -r -t 3 -n 1 reply <&3 || true
+  exec 3<&- 3>&-
+  [ "$reply" = S ] || [ "$reply" = N ]
+}
+n=0
+until pg_answers 2>/dev/null; do
+  n=$((n + 1)); [ "$n" -lt 60 ] || fail "PostgreSQL does not answer on 127.0.0.1:15432"
+  sleep 1
+done
+n=0
+until [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:14599/ || true)" != 000 ]; do
+  n=$((n + 1)); [ "$n" -lt 60 ] || fail "kms-dev does not answer on 127.0.0.1:14599"
+  sleep 1
+done
 
 go run ./cmd/ledger-migrate -db 'postgres://admin@127.0.0.1:15432/ledger?sslmode=disable' \
   -db-password-file "$b/postgres-admin.txt" \

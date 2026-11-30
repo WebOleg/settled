@@ -25,7 +25,8 @@ if [ ! -f "$file" ]; then
   chmod 644 "$file"
   echo "obs-init: created the Grafana admin password"
 fi
-mode() { stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"; }
+# GNU stat first: on Linux `stat -f` reads the file system, not the file, and succeeds.
+mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"; }
 [ "$(mode "$dir")" = "700" ] || { echo "obs-init: $dir has mode $(mode "$dir"), want 700"; exit 1; }
 [ "$(mode "$file")" = "644" ] || { echo "obs-init: $file has mode $(mode "$file"), want 644"; exit 1; }
 echo "obs-init: ready"

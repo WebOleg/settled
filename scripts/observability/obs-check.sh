@@ -80,30 +80,44 @@ echo "viewer           anonymous visitors read the $panels panels and cannot wri
 # Over the 30 minutes on screen it must show the same series as now: a series that has
 # stopped (left behind when a target label is renamed, say) would draw a second line and
 # a second number in a tile. Each selector names its chain, which keeps such series out.
-empty=0
-stale=0
+# A Prometheus started a moment ago has too few samples for a rate, and counters that
+# appear with their first event: the queries are asked again, every 15 s for up to
+# 5 minutes, until each returns data; an unpinned selector fails at once.
+panel_queries="$(jq -r '[.panels[] | if .type == "row" then (.panels // [])[] else . end][] | .title as $t | .targets[] | [$t, .expr] | @tsv' "$DASHBOARD")"
+queries="$(jq '[[.panels[] | if .type == "row" then (.panels // [])[] else . end][] | .targets[]] | length' "$DASHBOARD")"
 unpinned=0
 while IFS=$'\t' read -r title expr; do
-  n="$(query "$expr" | jq '.data.result | length')" || n=0
-  if [ "$n" -eq 0 ]; then
-    echo "empty            $title: $expr"
-    empty=$((empty + 1))
-  fi
-  r="$(query_range "$expr" | jq '.data.result | length')" || r=0
-  if [ "$r" -ne "$n" ]; then
-    echo "stale            $title: $r series over 30 min, $n now: $expr"
-    stale=$((stale + 1))
-  fi
   selectors="$(printf '%s' "$expr" | grep -o '{' | wc -l | tr -d ' ')"
   pinned="$(printf '%s' "$expr" | grep -o 'chain="l[12]"' | wc -l | tr -d ' ')"
   if [ "$selectors" -ne "$pinned" ]; then
     echo "unpinned         $title: $expr"
     unpinned=$((unpinned + 1))
   fi
-done < <(jq -r '[.panels[] | if .type == "row" then (.panels // [])[] else . end][] | .title as $t | .targets[] | [$t, .expr] | @tsv' "$DASHBOARD")
-queries="$(jq '[[.panels[] | if .type == "row" then (.panels // [])[] else . end][] | .targets[]] | length' "$DASHBOARD")"
-[ "$empty" -eq 0 ] || fail "$empty of $queries panel queries return no data"
+done <<<"$panel_queries"
 [ "$unpinned" -eq 0 ] || fail "$unpinned of $queries panel queries have a selector without chain=\"l1\" or chain=\"l2\""
+waited=0
+while :; do
+  empty=0
+  stale=0
+  found=""
+  while IFS=$'\t' read -r title expr; do
+    n="$(query "$expr" | jq '.data.result | length')" || n=0
+    if [ "$n" -eq 0 ]; then
+      found="$found"$'\n'"empty            $title: $expr"
+      empty=$((empty + 1))
+    fi
+    r="$(query_range "$expr" | jq '.data.result | length')" || r=0
+    if [ "$r" -ne "$n" ]; then
+      found="$found"$'\n'"stale            $title: $r series over 30 min, $n now: $expr"
+      stale=$((stale + 1))
+    fi
+  done <<<"$panel_queries"
+  [ "$empty" -eq 0 ] && [ "$stale" -eq 0 ] && break
+  [ "$waited" -lt 300 ] || break
+  sleep 15; waited=$((waited + 15))
+done
+[ -z "$found" ] || printf '%s\n' "$found" | sed '/^$/d'
+[ "$empty" -eq 0 ] || fail "$empty of $queries panel queries return no data after $waited s"
 [ "$stale" -eq 0 ] || fail "$stale of $queries panel queries show series that have stopped"
 echo "panels           all $queries queries of the $panels panels return data, name their chain and show only live series"
 

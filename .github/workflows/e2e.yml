@@ -1,0 +1,56 @@
+# Runs the devnet end to end on every push to main (make e2e, scripts/k8s/e2e.sh): a new
+# kind cluster on the runner, make up from nothing, then isolation, the ledger
+# reconciled with the chain, a deposit, a withdrawal through the payer, the signer and
+# kms-dev, and the drills. A push to a branch under e2e/ runs it too, so a change can
+# be shown here before it reaches main. The same pinned actions, Go and tools as
+# check.yml; the token can only read the repository; no secrets are used.
+name: e2e
+
+on:
+  push:
+    branches: [main, "e2e/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The contract libraries, pinned by commit (contracts/lib).
+          submodules: true
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.26.11
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - name: Install pinned shellcheck, gitleaks and kubectl
+        run: |
+          scripts/ci/install-tools.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Load the builder's AppArmor profile
+        # Docker on this runner uses AppArmor; the builder runs under its own profile
+        # (docs/design/egress.md).
+        run: sudo apparmor_parser -r -W infra/egress/buildkitd.apparmor
+
+      - name: make e2e
+        run: make e2e
+
+      - name: What a failed run left
+        if: failure()
+        run: scripts/k8s/e2e.sh --diagnose

@@ -124,6 +124,7 @@ version, both in the signing certificate and in the provenance.
 | Each OP Stack image was built by OP Labs' image workflows from its release tag | `make check-vuln` |
 | The bridge and observability start on the cluster, every image built here pinned by the digest it was pushed with, every target scraped, every panel with data | `make bridge-up`, `make obs-up`, `make obs-check` |
 | A deposit is credited once final, a withdrawal paid and settled, the ledger reconciled with the chain to the wei | `make deposit-check`, `make withdrawal-check`, `make bridge-check` |
+| All of it, from nothing on a new cluster, on every push to `main` | `make e2e`, in CI ([e2e.yml](../../.github/workflows/e2e.yml)) |
 | This machine reaches JSON-RPC and the beacon API; a pod in another namespace, let out on 8545 by its own policy, is refused by geth's | `make k8s-l1-check` |
 
 ## Known limits

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the pinned shellcheck and gitleaks for Linux x86_64 into the given folder. Each
+# Installs the pinned shellcheck, gitleaks and kubectl for Linux x86_64 into the given
+# folder; kubectl is the version of the cluster's node image (infra/k8s/kind.yaml). Each
 # archive is checked against its sha256 before it is unpacked; a mismatch stops the run.
 # CI uses this so it runs the same versions as the local checks (ENGINEERING.md). To
 # upgrade a tool, change its version and hash here and in ENGINEERING.md together.
@@ -10,6 +11,9 @@ SHELLCHECK_SHA256="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227
 GITLEAKS_VERSION="8.30.1"
 # Equal to the entry in gitleaks_8.30.1_checksums.txt of the release.
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+KUBECTL_VERSION="v1.37.0"
+# Equal to dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl.sha256.
+KUBECTL_SHA256="6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f"
 
 dest="${1:?usage: install-tools.sh <folder>}"
 [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || { echo "install-tools: Linux x86_64 only"; exit 1; }
@@ -36,4 +40,8 @@ fetch "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION
 tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
 install -m 755 "$tmp/gitleaks" "$dest/gitleaks"
 
+fetch "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" "$KUBECTL_SHA256" kubectl
+install -m 755 "$tmp/kubectl" "$dest/kubectl"
+
+echo "install-tools: kubectl $("$dest/kubectl" version --client -o json | jq -r '.clientVersion.gitVersion')"
 echo "install-tools: shellcheck $("$dest/shellcheck" --version | awk '/^version:/ {print $2}'), gitleaks $("$dest/gitleaks" version)"
