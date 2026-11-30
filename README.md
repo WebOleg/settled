@@ -14,7 +14,7 @@ Everything runs on one machine and needs no cloud account.
 
 ## Status
 
-Stages 1 to 6 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
+Stages 1 to 7 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
 on it, the L2 sequencer produces blocks and the batcher posts them to the L1 as blobs,
 so the L2 safe head follows the L1. A verifier node derives the same chain from the L1
 and receives new blocks from the sequencer over peer-to-peer. The proposer posts the L2
@@ -37,6 +37,12 @@ the ledger equals what the vault on chain accounts for, to the wei.
 All of it runs on a local Kubernetes cluster closed by default, which pulls every image
 from its own registry and admits only images signed by the devnet's key, and CI builds
 it from nothing and runs it end to end on every push to `main`.
+Five incident drills break it on purpose in that run: an L2 transaction forced in
+through the L1 past the sequencer, a wrong proposal blacklisted by the guardian in time,
+the verifier rebuilt from the L1 alone, a stopped batcher and a stopped ledger, each
+with its runbook and post-mortem ([docs/drills](docs/drills/README.md)). The Karst hard
+fork is scheduled after genesis and activates on the running chain by a written
+checklist ([docs/upgrades](docs/upgrades/README.md)).
 This file describes only what exists and grows with the code.
 
 The rules the code follows are in [ENGINEERING.md](ENGINEERING.md). The plan is in

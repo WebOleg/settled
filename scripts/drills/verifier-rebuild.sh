@@ -70,7 +70,8 @@ while :; do
   if [ -n "$safe" ] && [ "$safe" -ge "$target" ]; then break; fi
   [ "$t" -lt "$LIMIT" ] || fail "the verifier's safe head is ${safe:-unknown} after $LIMIT s, want $target"
   if [ "$t" -ge "$next" ]; then
-    printf 'deriving %4d s   safe %s of %s, unsafe %s\n' "$t" "${safe:-?}" "$target" "$(head_of "$VER_NODE" unsafe_l2)"
+    unsafe="$(head_of "$VER_NODE" unsafe_l2)"
+    printf 'deriving %4d s   safe %s of %s, unsafe %s\n' "$t" "${safe:-not answering yet}" "$target" "${unsafe:-not answering yet}"
     next=$((t + 60))
   fi
   sleep 5
@@ -89,11 +90,15 @@ echo "== Peer-to-peer back =="
 kc -n "$ns" set env statefulset/verifier-op-node OP_NODE_P2P_DISABLE- >/dev/null || fail "could not turn peer-to-peer on"
 k8s_rollout "$ns" 300s verifier-op-node || fail "the verifier's op-node did not start again"
 t0="$(date +%s)"
-until [ "$(( $(head_of "$SEQ_NODE" unsafe_l2) - $(head_of "$VER_NODE" unsafe_l2 || echo 0) ))" -lt 5 ] 2>/dev/null; do
-  [ $(($(date +%s) - t0)) -lt 600 ] || fail "the verifier is still behind the sequencer after 600 s"
+# Both heads are read first and must be numbers: a node that does not answer yet is
+# not caught up.
+while :; do
+  seq_head="$(head_of "$SEQ_NODE" unsafe_l2)"; ver_head="$(head_of "$VER_NODE" unsafe_l2)"
+  if [[ "$seq_head" =~ ^[0-9]+$ && "$ver_head" =~ ^[0-9]+$ ]] && [ $((seq_head - ver_head)) -lt 5 ]; then break; fi
+  [ $(($(date +%s) - t0)) -lt 600 ] || fail "the verifier is still behind the sequencer after 600 s (${ver_head:-no answer} of ${seq_head:-no answer})"
   sleep 5
 done
-echo "caught up        within 5 blocks of the sequencer after $(($(date +%s) - t0)) s"
+echo "caught up        unsafe head $ver_head of the sequencer's $seq_head, $(($(date +%s) - t0)) s after peer-to-peer came back"
 
 echo
 echo "== What reads the verifier, started again =="

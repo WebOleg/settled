@@ -44,3 +44,27 @@ Do:
 - The beacon node keeps blobs for 4096 epochs, about 4.5 days at 3 s slots. A rebuild
   from the L2's genesis needs every batch since it, so an older devnet needs the blobs
   from an archive, or the L2 made again.
+
+## Post-mortem
+
+From the drill's run in CI, [e2e run 46488628656](https://github.com/WebOleg/settled/actions/runs/46488628656) on 2026-11-30, and the same day on a long-lived devnet.
+
+| Time | What happened |
+|---|---|
+| 0 s | The deposit indexer and the vault exporter stopped; the verifier's volumes deleted; started from the L2's genesis with peer-to-peer off |
+| 15 s | Its safe head reaches the sequencer's at the start, block 1222, every block derived from the L1; the hashes match at blocks 1, 611 and 1222 |
+| then | Peer-to-peer back; the indexer and the exporter started again; the ledger reconciled with the chain to the wei; no alert left firing |
+
+On the long-lived devnet, 47,470 blocks were derived again in 120 s, the hashes matching
+at blocks 1, 23,735 and 47,470.
+
+- Impact: the deposit indexer did not credit new deposits while it was stopped (under a
+  minute in CI); nothing it had credited changed.
+- What the drill found:
+  - Its check that the verifier caught up with the sequencer, once peer-to-peer was
+    back, did arithmetic on a head that was not read yet and passed without checking.
+    It now reads both heads, requires both to be numbers and only then compares them.
+  - Right after a rebuild the verifier's finalized head is 0 until op-node next polls
+    the L1's finality, every 6.4 minutes; the proposer, which reads the verifier, and
+    `make l2-fork-check` waited until then.
+- Follow-up: none open.

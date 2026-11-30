@@ -46,3 +46,17 @@ If it goes wrong: a node that does not know the fork, or activates it at another
 stops at or forks off at block K. Stop the batcher (`make alert-drill` shows how its
 alerts fire), bring the node to a version and configuration that agree, and let it
 derive again from the L1 ([the verifier rebuilt from the L1](../drills/verifier-rebuild.md)).
+
+## The activation
+
+From `make l2-fork-check` in CI, [e2e run 46488628656](https://github.com/WebOleg/settled/actions/runs/46488628656)
+on 2026-11-30.
+
+| Check | Result |
+|---|---|
+| Scheduled | L2 time 1796066226, 1200 s after genesis: block 600; op-node and op-reth agree |
+| Both nodes | Blocks 599, 600 and 601 the same on the sequencer and the verifier; 600 at 2026-11-30T19:17:06Z, final on the verifier |
+| Upgrade transactions | 31 deposits after the L1 attributes one in block 600 |
+| Gas limit | 60,000,000, then 115,370,657 (+55,370,657 for the upgrade), then 60,000,000 again |
+| System contracts | The L2 ProxyAdmin (`0x4200...0018`) and the ConditionalDeployer (`0x4200...002C`) on new implementations |
+| The bridge | The deposit and the withdrawal checks ran across the activation; `bridge-check` reconciled the ledger after |

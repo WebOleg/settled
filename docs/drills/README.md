@@ -3,12 +3,27 @@
 Each drill breaks the devnet on purpose, the way a real incident would, and shows it
 detected and repaired by the steps of its runbook. Every drill is a `make` target, runs
 in CI as part of `make e2e` on every push to `main`, and has a page here with its
-runbook: what the incident is, how it shows, what to look at and what to do.
+runbook (what the incident is, how it shows, what to look at and what to do) and the
+post-mortem of a run: its timeline, its impact, what it found and what follows.
 
 | Drill | Target | The incident |
 |---|---|---|
 | [A transaction forced in through the L1](forced-tx.md) | `make drill-forced-tx` | The sequencer does not take a user's transactions |
 | [A wrong proposal, blacklisted](bad-proposal.md) | `make drill-bad-proposal` | The proposer's key posts a wrong state root to the L1 |
 | [The verifier rebuilt from the L1](verifier-rebuild.md) | `make drill-verifier-rebuild` | The verifier's data is lost, and peer-to-peer cannot be trusted |
-| A stopped batcher | `make alert-drill` | No batch reaches the L1 ([runbook](../runbooks.md#batchesnotreachingl1)) |
-| A stopped ledger | `make bridge-drill` | The ledger's PostgreSQL is down ([runbook](../runbooks.md#depositindexerstale)) |
+| [A stopped batcher](batcher-stopped.md) | `make alert-drill` | No batch reaches the L1 |
+| [A stopped ledger](ledger-down.md) | `make bridge-drill` | The ledger's PostgreSQL is down |
+
+## What the first runs found
+
+The drills' first runs, on a long-lived devnet and in CI, found three faults before
+they could hide one, each fixed in its own commit:
+
+| Found | Fixed |
+|---|---|
+| A deposit raises its sender's L2 nonce; the forced transaction's check expected it not to move | The check asserts the nonce rises by one, in the deposit's block |
+| The verifier rebuild's catch-up check passed on a head not read yet | Both heads read and checked as numbers before they are compared |
+| In CI neither op-node started: given no bootnode, op-node resolves OP Mainnet's at start, discovery off or not, and one host name did not resolve | Both op-nodes get an empty bootnode list ([devnet.md](../design/devnet.md)) |
+
+The same runs found admission starting the image policies before all of
+policy-controller's webhooks could be reached; it now waits for all four.

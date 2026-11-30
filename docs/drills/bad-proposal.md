@@ -45,3 +45,24 @@ Do, before the game counts as final:
 - A game that counted as final before it was blacklisted can still have been used: the
   guardian can then retire every game created so far with
   `AnchorStateRegistry.updateRetirementTimestamp`, and pause the portal.
+
+## Post-mortem
+
+From the drill's run in CI, [e2e run 46488628656](https://github.com/WebOleg/settled/actions/runs/46488628656) on 2026-11-30.
+
+| Time | What happened |
+|---|---|
+| 0 s | op-proposer stopped; with its key, game 7 created in L1 block 862, claiming L2 block 1204 with a wrong root; it resolves `DEFENDER_WINS` at once and would count as final 31 s later |
+| 0 s | `l2-games` recomputes the claim from the verifier, finds it wrong and not blacklisted, and fails |
+| 3 s | `l2-games -blacklist`, as the guardian, blacklists the game in L1 block 863, 28 s before it would have counted as final |
+| 35 s later | The finality delay is over; the registry holds the game's claim invalid; op-proposer started again |
+
+- Impact: none. No withdrawal could be finalized against the game at any moment: it was
+  blacklisted before it counted as final. On a long-lived devnet the same day the
+  response took 6 s, 25 s before the game would have counted.
+- Why it held: the only defence of this game type is someone recomputing every game in
+  time. The response here is the check itself run with the guardian's key, so finding
+  and blacklisting are one step.
+- Follow-up: on the devnet the check runs when asked. In production it runs on every
+  new game, continuously, with the guardian's key in a signer it never leaves, and pages
+  a person whatever it does; the finality delay there is 3.5 days, not 30 s.

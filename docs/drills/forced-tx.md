@@ -42,3 +42,23 @@ Do:
   the sequencer does. A contract that calls the portal appears on the L2 under its
   aliased address.
 - Find why the sequencer refuses: its transaction pool, its fee settings, its version.
+
+## Post-mortem
+
+From the drill's run in CI, [e2e run 46488628656](https://github.com/WebOleg/settled/actions/runs/46488628656) on 2026-11-30, and the first runs on a long-lived
+devnet the same day.
+
+| Time | What happened |
+|---|---|
+| 0 s | The devnet user, holding 0.7098 ETH on the L2, calls `depositTransaction` on the L1 with no ETH: L1 block 848 |
+| 30 s | L2 block 1204 executes it: a deposit transaction from the user to the new address, minting nothing; the user's balance falls by exactly 0.01 ETH, the new address holds exactly 0.01 ETH |
+| 30 s | The block is already safe on the verifier, which derived it from the L1 |
+
+- Impact: none on the chain. The user's funds moved without the sequencer's RPC, in
+  half a minute; a sequencer that refuses a user cannot hold their funds for longer
+  than the sequencing window.
+- What the drill found: the first run on the long-lived devnet failed its own check,
+  which expected the user's L2 nonce not to move. The OP Stack counts a deposit as its
+  sender's transaction and raises the nonce by one. The check now asserts exactly that,
+  in the deposit's block, and the runbook tells users their nonce moves.
+- Follow-up: none open.
