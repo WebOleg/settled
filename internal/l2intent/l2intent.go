@@ -26,6 +26,12 @@ const (
 	DAFootprintGasScalar = 400
 )
 
+// KarstOffsetSeconds is when the Karst network upgrade activates, in seconds after the
+// L2's genesis: a hard fork scheduled on a running chain, as one is on a production
+// network, not one active from the first block. Every fork before it is active at
+// genesis. cmd/l2-fork-check shows it activate (docs/upgrades/karst.md).
+const KarstOffsetSeconds = 1200
+
 // Dispute and withdrawal timings, in seconds. They differ from production on purpose,
 // so a withdrawal completes in minutes on the devnet; the production value is in each
 // comment. The contracts check their relations: twice the clock extension and the clock
@@ -99,6 +105,7 @@ func Render(p Params) ([]byte, error) {
 		"ClockExt":    FaultGameClockExtension,
 		"Preimage":    PreimageOracleChallengePeriod,
 		"WethDelay":   FaultGameWithdrawalDelay,
+		"KarstOffset": fmt.Sprintf("0x%x", KarstOffsetSeconds),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("l2intent: render: %w", err)
@@ -155,4 +162,6 @@ useInterop = false
     batcher = "{{index .A "batcher"}}"
     proposer = "{{index .A "proposer"}}"
     challenger = "{{index .A "challenger"}}"
+  [chains.deployOverrides]
+    l2GenesisKarstTimeOffset = "{{.KarstOffset}}"
 `))

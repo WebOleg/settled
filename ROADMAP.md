@@ -13,7 +13,7 @@ when its "done when" line is true and is shown by something in the repository.
 | 5. Bridge and ledger | A Go service that moves funds between L1 and L2 | Deposits credit only at finality, reorgs reverse in the ledger, a withdrawal is paid once under retries and races | Done |
 | 6. Kubernetes and end-to-end CI | The same system on local Kubernetes, tested end to end in CI | CI starts the devnet and runs the end-to-end tests on every push | Done |
 | 7. Incident drills | Planned failures with runbooks and post-mortems | Each drill has a runbook and a post-mortem, including a verifier rebuilt from the L1 with peer-to-peer off, a wrong proposal blacklisted by the guardian, and a transaction forced in through the L1 | In progress: the three drills and their runbooks ([docs/drills](docs/drills/README.md)) |
-| 8. Upgrades | Node and contract upgrades, a scheduled hard fork | An upgrade and a hard fork activation are done on the devnet with a written checklist | Not started |
+| 8. Upgrades | Node and contract upgrades, a scheduled hard fork | An upgrade and a hard fork activation are done on the devnet with a written checklist | In progress: Karst scheduled after genesis and shown activated, with its checklist ([docs/upgrades](docs/upgrades/README.md)) |
 | 9. Fault proofs | A dispute game on the devnet under attack | An invalid output is challenged and loses | Not started |
 | 10. Notes | Rust clients and ZK proving, read and explained | Written notes link to the upstream code they describe | Not started |
 

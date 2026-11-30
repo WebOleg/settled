@@ -8,7 +8,8 @@
 # the two alert drills (an alert firing and clearing for a stopped batcher and a stopped
 # PostgreSQL), and the incident drills (docs/drills): an L2 transaction forced in
 # through the L1, a wrong proposal blacklisted by the guardian, the verifier rebuilt
-# from the L1 with peer-to-peer off. The ledger can be reconciled only once the vault's
+# from the L1 with peer-to-peer off; and the Karst hard fork, scheduled after genesis,
+# shown activated (docs/upgrades). The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
 # last lines of each one not ready.
@@ -51,5 +52,5 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal drill-verifier-rebuild status; do step "$target"; done
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check status; do step "$target"; done
 echo "e2e: ok in $(( ($(date +%s) - started) / 60 )) min"

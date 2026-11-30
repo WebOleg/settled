@@ -173,6 +173,18 @@ func TestRenderDisputeTimings(t *testing.T) {
 	}
 }
 
+// Karst is scheduled after genesis, as a hex offset op-deployer reads into the deploy
+// config's l2GenesisKarstTimeOffset.
+func TestRenderSchedulesKarst(t *testing.T) {
+	out, err := Render(params())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := field(t, string(out), "[chains.deployOverrides]", "l2GenesisKarstTimeOffset"); got != "0x4b0" {
+		t.Errorf("l2GenesisKarstTimeOffset = %s, want 0x4b0 (1200 s)", got)
+	}
+}
+
 // The dispute game contracts refuse timings that break these relations, so a wrong
 // value would only show up as a failed deployment.
 func TestDisputeTimingsFitTheGameClock(t *testing.T) {
