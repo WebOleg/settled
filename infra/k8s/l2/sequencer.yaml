@@ -152,6 +152,10 @@ spec:
             - --p2p.listen.ip=0.0.0.0
             - --p2p.listen.tcp=9222
             - --p2p.no-discovery
+            # No bootnode either. Given none, op-node takes OP Mainnet's and resolves their
+            # host names at start, discovery off or not, and does not start when one does
+            # not resolve. An empty list is a list.
+            - --p2p.bootnodes=
             - --p2p.priv.path=/secrets/p2p.key
             - --p2p.peerstore.path=/data/peerstore
             - --p2p.discovery.path=/data/discovery
