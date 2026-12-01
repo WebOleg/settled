@@ -36,6 +36,8 @@ is tied to this devnet:
 | The program and its prestate | The upstream reproducible build in Docker (linux/amd64), as release prestates are built; the absolute prestate's hash; the chain's name and its L1's id found in the program |
 
 The prestate holds the L2's genesis, so each new devnet has its own: `make e2e` builds it
-after `make up`, in the background while the checks run, and waits for it at the end.
+after the checks. Run beside them on the same runner, from `make up` on, it disturbed the
+cluster: the L1's pods were recreated and the sequencer's op-node pod was gone in the
+middle of its upgrade (e2e run 46607589329).
 Results are in `.devnet/kona`. On an arm64 Mac the build runs under emulation and takes
 hours; `make kona-check` is the quick check there.
