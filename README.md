@@ -14,7 +14,7 @@ Everything runs on one machine and needs no cloud account.
 
 ## Status
 
-Stages 1 to 9 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
+All ten stages are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
 on it, the L2 sequencer produces blocks and the batcher posts them to the L1 as blobs,
 so the L2 safe head follows the L1. A verifier node derives the same chain from the L1
 and receives new blocks from the sequencer over peer-to-peer. The proposer posts the L2
@@ -37,16 +37,19 @@ the ledger equals what the vault on chain accounts for, to the wei.
 All of it runs on a local Kubernetes cluster closed by default, which pulls every image
 from its own registry and admits only images signed by the devnet's key, and CI builds
 it from nothing and runs it end to end on every push to `main`.
-Five incident drills break it on purpose in that run: an L2 transaction forced in
+Six incident drills break it on purpose in that run: an L2 transaction forced in
 through the L1 past the sequencer, a wrong proposal blacklisted by the guardian in time,
-the verifier rebuilt from the L1 alone, a stopped batcher and a stopped ledger, each
-with its runbook and post-mortem ([docs/drills](docs/drills/README.md)). The L2 starts
+the verifier rebuilt from the L1 alone, a stopped batcher, a stopped ledger, and a wrong
+root posted by anyone in the permissionless dispute game, each with its runbook or
+write-up ([docs/drills](docs/drills/README.md)). The L2 starts
 on the node release before the current one and is upgraded to it while it runs, one
 node at a time, and the Karst hard fork is scheduled after genesis and activates on the
 running chain, each by a written checklist ([docs/upgrades](docs/upgrades/README.md)).
-kona-client, the Rust fault-proof program, is built for the devnet's L1 and L2, and a
-wrong root posted by anyone in the permissionless kona dispute game is countered by
-op-challenger and loses ([docs/faultproofs](docs/faultproofs/README.md)).
+That game runs kona-client, the Rust fault-proof program, built here for the devnet's L1
+and L2, and op-challenger counters the wrong root until it loses
+([docs/faultproofs](docs/faultproofs/README.md)). Notes on op-reth,
+kona and proving with a zkVM, read from their code, link to the upstream files they
+describe ([docs/notes](docs/notes/README.md)).
 This file describes only what exists and grows with the code.
 
 The rules the code follows are in [ENGINEERING.md](ENGINEERING.md). The plan is in
