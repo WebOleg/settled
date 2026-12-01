@@ -22,6 +22,7 @@ is tied to this devnet:
 | `etc/l1Configs.json` | Empty: a build without custom L1s is unchanged |
 | `tests/build_checks.rs` | The check with and without a custom L1 |
 | `tests/custom_l1.rs` | With custom configs: each L1 embedded, and the rollup config the registry derives for a chain written out |
+| `rust/justfile`, `cannon-repro.dockerfile` | The build's `mise install` asks GitHub's API for its tools' releases; given `GITHUB_TOKEN`, it does so signed in, the token passed as a BuildKit secret to that step alone. Unsigned, a shared CI runner hits the rate limit. The prestate does not depend on it |
 
 ## The build
 

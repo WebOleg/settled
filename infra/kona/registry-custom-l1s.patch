@@ -1,3 +1,15 @@
+diff --git a/rust/justfile b/rust/justfile
+index a558f90..acf2131 100644
+--- a/rust/justfile
++++ b/rust/justfile
+@@ -1094,6 +1094,7 @@ build-kona-reproducible-prestate:
+       --build-context kona-custom-configs="${custom_configs_context}" \
+       --output "${export_dir}" \
+       --progress plain \
++      ${GITHUB_TOKEN:+--secret} ${GITHUB_TOKEN:+id=github_token,env=GITHUB_TOKEN} \
+       -f "{{KONA_DIR}}/docker/fpvm-prestates/cannon-repro.dockerfile" \
+       "{{justfile_directory()}}/.."
+ 
 diff --git a/rust/kona/crates/protocol/registry/build.rs b/rust/kona/crates/protocol/registry/build.rs
 index 551c81d..7220adb 100644
 --- a/rust/kona/crates/protocol/registry/build.rs
@@ -192,3 +204,16 @@ index 0000000..cec7649
 +        std::fs::write(out, serde_json::to_string_pretty(rollup).expect("serialize")).expect("write");
 +    }
 +}
+diff --git a/rust/kona/docker/fpvm-prestates/cannon-repro.dockerfile b/rust/kona/docker/fpvm-prestates/cannon-repro.dockerfile
+index 7ae00d0..b3f2707 100644
+--- a/rust/kona/docker/fpvm-prestates/cannon-repro.dockerfile
++++ b/rust/kona/docker/fpvm-prestates/cannon-repro.dockerfile
+@@ -49,7 +49,7 @@ ENV RUSTUP_HOME=/root/.rustup
+ COPY mise.toml /app/mise.toml
+ COPY rust/rust-toolchain.toml /app/rust/rust-toolchain.toml
+ WORKDIR /app
+-RUN mise trust && mise install rust go just jq
++RUN --mount=type=secret,id=github_token,env=GITHUB_TOKEN mise trust && mise install rust go just jq
+ 
+ # Rustup's cargo/rustc proxies go ahead of mise shims on PATH. Any
+ # cargo call then resolves to the rustup proxy directly and respects
