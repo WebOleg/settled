@@ -10,7 +10,9 @@
 # through the L1, a wrong proposal blacklisted by the guardian, the verifier rebuilt
 # from the L1 with peer-to-peer off; the L2 started on the previous node release and
 # upgraded to the current one while it runs; and the Karst hard fork, scheduled after
-# genesis, shown activated (docs/upgrades). The ledger can be reconciled only once the vault's
+# genesis, shown activated (docs/upgrades); and kona-client, the program the CANNON_KONA
+# dispute game proves, built for the L2 with its absolute prestate (docs/faultproofs),
+# in the background from make up on, while the checks run. The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
 # last lines of each one not ready.
@@ -42,6 +44,13 @@ started=$(date +%s)
 # The L2 starts on the node release before the current one, and is upgraded to it on the
 # running chain before the bridge's checks, the drills and the fork run on it.
 L2_RELEASE=previous step up
+# kona's build takes most of the run's length and little of what the checks wait on (the
+# L1's finality): it runs beside them, and is waited for at the end.
+mkdir -p .devnet
+kona_started=$(date +%s)
+nice -n 10 make --no-print-directory kona-prestate >.devnet/kona-prestate.log 2>&1 &
+kona_pid=$!
+echo "== e2e: make kona-prestate started in the background (.devnet/kona-prestate.log)"
 for target in k8s-check k8s-l1-check k8s-l2-check l2-upgrade; do step "$target"; done
 
 want="$(jq -r '.block' .devnet/vault/record/deployment.json)"
@@ -56,5 +65,16 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild status; do step "$target"; done
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild; do step "$target"; done
+
+echo "== e2e: make kona-prestate"
+waited=$(date +%s)
+if ! wait "$kona_pid"; then
+  tail -30 .devnet/kona-prestate.log | cut -c1-240
+  echo "e2e: FAIL: make kona-prestate"
+  exit 1
+fi
+grep '^kona-prestate: ' .devnet/kona-prestate.log
+echo "== e2e: make kona-prestate ok in $(( $(date +%s) - kona_started )) s, $(( $(date +%s) - waited )) s of it waited for at the end"
+step status
 echo "e2e: ok in $(( ($(date +%s) - started) / 60 )) min"

@@ -51,6 +51,9 @@ while IFS= read -r -d '' file; do
         fi
       done < <(grep -no '](\([^)]*\))' "$file" | sed 's/^\([0-9]*\):](\(.*\))$/\1:\2/' || true)
       ;;
+    *.patch)
+      # A unified diff's blank context lines are a single space: part of the format.
+      ;;
     *)
       while IFS=: read -r line _; do
         report "$file:$line" "trailing whitespace"

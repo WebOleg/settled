@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the pinned shellcheck, gitleaks and kubectl for Linux x86_64 into the given
+# Installs the pinned shellcheck, gitleaks, kubectl and just for Linux x86_64 into the given
 # folder; kubectl is the version of the cluster's node image (infra/k8s/kind.yaml). Each
 # archive is checked against its sha256 before it is unpacked; a mismatch stops the run.
 # CI uses this so it runs the same versions as the local checks (ENGINEERING.md). To
@@ -8,6 +8,10 @@ set -euo pipefail
 
 SHELLCHECK_VERSION="v0.11.0"
 SHELLCHECK_SHA256="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+# just runs kona's prestate build (make kona-prestate); equal to the entry in SHA256SUMS
+# of the release.
+JUST_VERSION="1.59.0"
+JUST_SHA256="409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e"
 GITLEAKS_VERSION="8.30.1"
 # Equal to the entry in gitleaks_8.30.1_checksums.txt of the release.
 GITLEAKS_SHA256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -43,5 +47,11 @@ install -m 755 "$tmp/gitleaks" "$dest/gitleaks"
 fetch "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" "$KUBECTL_SHA256" kubectl
 install -m 755 "$tmp/kubectl" "$dest/kubectl"
 
+fetch "https://github.com/casey/just/releases/download/$JUST_VERSION/just-$JUST_VERSION-x86_64-unknown-linux-musl.tar.gz" \
+  "$JUST_SHA256" just.tar.gz
+tar -xzf "$tmp/just.tar.gz" -C "$tmp" just
+install -m 755 "$tmp/just" "$dest/just"
+
+echo "install-tools: just $("$dest/just" --version | awk '{print $2}')"
 echo "install-tools: kubectl $("$dest/kubectl" version --client -o json | jq -r '.clientVersion.gitVersion')"
 echo "install-tools: shellcheck $("$dest/shellcheck" --version | awk '/^version:/ {print $2}'), gitleaks $("$dest/gitleaks" version)"

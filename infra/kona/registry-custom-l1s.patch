@@ -1,0 +1,194 @@
+diff --git a/rust/kona/crates/protocol/registry/build.rs b/rust/kona/crates/protocol/registry/build.rs
+index 551c81d..7220adb 100644
+--- a/rust/kona/crates/protocol/registry/build.rs
++++ b/rust/kona/crates/protocol/registry/build.rs
+@@ -24,7 +24,7 @@ fn main() {
+     // but `include_str!` does not register file dependencies with cargo. Declare them
+     // here so a hand-edit or `KONA_SYNC_SUPERCHAIN=true` regeneration busts the
+     // cache instead of silently reusing a stale compilation of `lib.rs`.
+-    for file in ["chainList.json", "configs.json", "depsets.json"] {
++    for file in ["chainList.json", "configs.json", "depsets.json", "l1Configs.json"] {
+         println!("cargo:rerun-if-changed={}", committed_etc_dir.join(file).display());
+     }
+ 
+@@ -183,7 +183,7 @@ fn prepare_etc_dir(committed_etc_dir: &Path, use_scratch: bool) -> PathBuf {
+         fs::remove_dir_all(&scratch_etc_dir).unwrap();
+     }
+     fs::create_dir_all(&scratch_etc_dir).unwrap();
+-    for file in ["chainList.json", "configs.json", "depsets.json"] {
++    for file in ["chainList.json", "configs.json", "depsets.json", "l1Configs.json"] {
+         fs::copy(committed_etc_dir.join(file), scratch_etc_dir.join(file)).unwrap();
+     }
+     scratch_etc_dir
+@@ -213,6 +213,32 @@ fn merge_custom_configs(custom_configs_dir: Option<&Path>, etc_dir: &Path) {
+     merge_custom_depsets(&custom_depsets_path, &target_depsets);
+     validate_chain_configs(&target_chain_list, &target_superchains);
+ 
++    // Custom L1s: chain configs, in the form of a genesis file's "config", of L1s the
++    // registry has none for. Each is embedded beside the registry's own L1s.
++    let custom_l1s_path = custom_configs_dir.join("l1Configs.json");
++    println!("cargo:rerun-if-changed={}", custom_l1s_path.display());
++    let custom_l1_ids: BTreeSet<u64> = if custom_l1s_path.exists() {
++        let l1s: Vec<serde_json::Value> = read_json(&custom_l1s_path);
++        let ids = l1s
++            .iter()
++            .map(|l1| l1["chainId"].as_u64().expect("an L1 config in l1Configs.json has no chainId"))
++            .collect::<BTreeSet<u64>>();
++        assert!(
++            ids.iter().all(|id| !REGISTRY_L1_CHAIN_IDS.contains(id)),
++            "l1Configs.json in {} replaces an L1 the registry embeds",
++            custom_configs_dir.display()
++        );
++        fs::write(etc_dir.join("l1Configs.json"), serde_json::to_string_pretty(&l1s).unwrap())
++            .unwrap();
++        println!(
++            "cargo:warning=debug: inserting custom L1 configs: [{}]",
++            ids.iter().map(u64::to_string).collect::<Vec<_>>().join(",")
++        );
++        ids
++    } else {
++        BTreeSet::new()
++    };
++
+     let chain_list: ChainList = read_json(&target_chain_list);
+     let superchains: Superchains = read_json(&target_superchains);
+     let depsets: Vec<DependencySet> = read_json(&target_depsets);
+@@ -222,7 +248,7 @@ fn merge_custom_configs(custom_configs_dir: Option<&Path>, etc_dir: &Path) {
+         .map(|chain| chain.chain_id)
+         .collect();
+     check_dependency_sets(&depsets, &chain_list, &superchains)
+-        .and_then(|()| check_l1s(&superchains, &custom_chain_ids))
++        .and_then(|()| check_l1s(&superchains, &custom_chain_ids, &custom_l1_ids))
+         .unwrap_or_else(|error| fail_custom_configs(error, custom_configs_dir));
+ }
+ 
+@@ -251,8 +277,10 @@ fn fail_custom_configs(error: CustomConfigError, custom_configs_dir: &Path) -> !
+         ),
+         CustomConfigError::UnsupportedL1 { group, l1_chain_id } => panic!(
+             "Chain group `{group}` in {} has L1 chain id {l1_chain_id}, which kona-registry has \
+-             no L1 config for; custom chains must be on one of the L1s {REGISTRY_L1_CHAIN_IDS:?}",
+-            file("configs.json")
++             no L1 config for; custom chains must be on one of the L1s {REGISTRY_L1_CHAIN_IDS:?} \
++             or on an L1 in {}",
++            file("configs.json"),
++            file("l1Configs.json")
+         ),
+     }
+ }
+diff --git a/rust/kona/crates/protocol/registry/build_checks.rs b/rust/kona/crates/protocol/registry/build_checks.rs
+index 62403cf..ef385ac 100644
+--- a/rust/kona/crates/protocol/registry/build_checks.rs
++++ b/rust/kona/crates/protocol/registry/build_checks.rs
+@@ -86,9 +86,11 @@ pub(crate) fn check_dependency_sets(
+ pub(crate) fn check_l1s(
+     superchains: &Superchains,
+     custom_chain_ids: &BTreeSet<u64>,
++    custom_l1_ids: &BTreeSet<u64>,
+ ) -> Result<(), CustomConfigError> {
+     let unsupported = superchains.superchains.iter().find(|superchain| {
+         !REGISTRY_L1_CHAIN_IDS.contains(&superchain.config.l1.chain_id) &&
++            !custom_l1_ids.contains(&superchain.config.l1.chain_id) &&
+             superchain.chains.iter().any(|chain| custom_chain_ids.contains(&chain.chain_id))
+     });
+     if let Some(superchain) = unsupported {
+diff --git a/rust/kona/crates/protocol/registry/etc/l1Configs.json b/rust/kona/crates/protocol/registry/etc/l1Configs.json
+new file mode 100644
+index 0000000..fe51488
+--- /dev/null
++++ b/rust/kona/crates/protocol/registry/etc/l1Configs.json
+@@ -0,0 +1 @@
++[]
+diff --git a/rust/kona/crates/protocol/registry/src/superchain.rs b/rust/kona/crates/protocol/registry/src/superchain.rs
+index 046bb8c..79b9def 100644
+--- a/rust/kona/crates/protocol/registry/src/superchain.rs
++++ b/rust/kona/crates/protocol/registry/src/superchain.rs
+@@ -1,6 +1,7 @@
+ //! Contains the full superchain data.
+ 
+ use crate::L1Config;
++use alloc::vec::Vec;
+ 
+ use super::ChainList;
+ use alloy_primitives::map::HashMap;
+@@ -32,6 +33,13 @@ impl Registry {
+         serde_json::from_str(superchain_configs).expect("Failed to read superchain configs")
+     }
+ 
++    /// Read the custom L1 configs, in the form of a genesis file's "config"; empty but for
++    /// a build with custom configs that gives some (`l1Configs.json`).
++    pub fn read_custom_l1_configs() -> Vec<L1ChainConfig> {
++        let l1s = include_str!(concat!(env!("KONA_REGISTRY_DIR"), "/l1Configs.json"));
++        serde_json::from_str(l1s).expect("Failed to read custom L1 configs")
++    }
++
+     /// Initialize the superchain configurations from the chain list.
+     pub fn from_chain_list() -> Self {
+         let chain_list = Self::read_chain_list();
+@@ -52,7 +60,12 @@ impl Registry {
+             }
+         }
+ 
+-        Self { chain_list, op_chains, rollup_configs, l1_configs: L1Config::build_l1_configs() }
++        let mut l1_configs = L1Config::build_l1_configs();
++        for l1 in Self::read_custom_l1_configs() {
++            l1_configs.insert(l1.chain_id, l1);
++        }
++
++        Self { chain_list, op_chains, rollup_configs, l1_configs }
+     }
+ }
+ 
+diff --git a/rust/kona/crates/protocol/registry/tests/build_checks.rs b/rust/kona/crates/protocol/registry/tests/build_checks.rs
+index 05f12b1..5ba1730 100644
+--- a/rust/kona/crates/protocol/registry/tests/build_checks.rs
++++ b/rust/kona/crates/protocol/registry/tests/build_checks.rs
+@@ -131,11 +131,15 @@ fn inconsistent_interop_sections_fail() {
+ #[test]
+ fn a_custom_chain_group_needs_an_embedded_l1_config() {
+     let custom: BTreeSet<u64> = [A].into();
+-    assert_eq!(check_l1s(&superchains(SEPOLIA, &[(A, None)]), &custom), Ok(()));
++    let none = BTreeSet::new();
++    assert_eq!(check_l1s(&superchains(SEPOLIA, &[(A, None)]), &custom, &none), Ok(()));
+     assert_eq!(
+-        check_l1s(&superchains(900, &[(A, None)]), &custom),
++        check_l1s(&superchains(900, &[(A, None)]), &custom, &none),
+         Err(CustomConfigError::UnsupportedL1 { group: "custom".to_string(), l1_chain_id: 900 })
+     );
+     // Only groups holding a custom chain are checked.
+-    assert_eq!(check_l1s(&superchains(900, &[(B, None)]), &custom), Ok(()));
++    assert_eq!(check_l1s(&superchains(900, &[(B, None)]), &custom, &none), Ok(()));
++    // An L1 given in l1Configs.json is embedded, so a custom chain may sit on it.
++    let custom_l1: BTreeSet<u64> = [900].into();
++    assert_eq!(check_l1s(&superchains(900, &[(A, None)]), &custom, &custom_l1), Ok(()));
+ }
+diff --git a/rust/kona/crates/protocol/registry/tests/custom_l1.rs b/rust/kona/crates/protocol/registry/tests/custom_l1.rs
+new file mode 100644
+index 0000000..cec7649
+--- /dev/null
++++ b/rust/kona/crates/protocol/registry/tests/custom_l1.rs
+@@ -0,0 +1,25 @@
++//! A build with custom configs embeds the L1s of `l1Configs.json` and resolves each custom
++//! chain's L1 from them. With `KONA_CHECK_L2_CHAIN_ID` and `KONA_CHECK_ROLLUP_OUT` set, it also
++//! writes the rollup config the registry derives for that chain, to compare with the one the
++//! chain's nodes run.
++
++#![allow(missing_docs)]
++
++#[test]
++fn custom_l1_configs_are_embedded() {
++    let Some(dir) = option_env!("KONA_CUSTOM_CONFIGS_DIR") else { return };
++    let path = format!("{dir}/l1Configs.json");
++    let Ok(raw) = std::fs::read_to_string(&path) else { return };
++    let l1s: Vec<serde_json::Value> = serde_json::from_str(&raw).expect("parse l1Configs.json");
++    for l1 in &l1s {
++        let id = l1["chainId"].as_u64().expect("chainId");
++        let embedded = kona_registry::L1_CONFIGS.get(&id).unwrap_or_else(|| panic!("L1 {id} not embedded"));
++        assert_eq!(embedded.chain_id, id);
++    }
++    if let (Ok(id), Ok(out)) = (std::env::var("KONA_CHECK_L2_CHAIN_ID"), std::env::var("KONA_CHECK_ROLLUP_OUT")) {
++        let id: u64 = id.parse().expect("KONA_CHECK_L2_CHAIN_ID");
++        let rollup = kona_registry::ROLLUP_CONFIGS.get(&id).unwrap_or_else(|| panic!("L2 {id} not embedded"));
++        assert!(kona_registry::L1_CONFIGS.contains_key(&rollup.l1_chain_id), "the L2's L1 is not embedded");
++        std::fs::write(out, serde_json::to_string_pretty(rollup).expect("serialize")).expect("write");
++    }
++}

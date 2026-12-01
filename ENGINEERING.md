@@ -107,7 +107,8 @@ The checks run with gitleaks 8.30.1, shellcheck 0.11.0, Go 1.26.11, PostgreSQL 1
 kustomize v5.8.2, kubeconform v0.8.0, govulncheck v1.9.0 and cosign v3.1.3 (pinned in [tools/go.mod](tools/go.mod)), and Trivy 0.76.2 (its image pinned by digest), locally and in CI. CI installs shellcheck and gitleaks with
 [scripts/ci/install-tools.sh](scripts/ci/install-tools.sh), which checks each release
 archive against its sha256 first, and pins every GitHub action by commit SHA. A tool is
-upgraded in both places in one commit.
+upgraded in both places in one commit. kona's prestate build (`make kona-prestate`) runs
+with just 1.59.0, which CI installs the same way.
 
 ## Operations
 
