@@ -41,8 +41,41 @@ On the devnet on this machine, 2026-12-01 (game 157, L1 block 11602):
 | The end | CHALLENGER_WINS, 168 s after it appeared: the attacker's clock ran out |
 | The proposer's games | `make l2-games` after it: games 154, 155 and 158 checked ok; 156 and 157, of type 9, listed as not proposals |
 
-The attacker in this drill stops at the first counter, so the game ends on the clock
-and never reaches the VM's step: what it shows is that a wrong root posted by anyone is
-countered and loses without the guardian. A game played down to the step runs cannon
-and kona-host over the disputed instructions within the clocks; the devnet's clocks
-(120 s, extended by 30 s) are set for bisection, not for that run.
+The attacker in this drill stops at the first counter, so the game ends on the clock:
+what it shows is that a wrong root posted by anyone is countered and loses without the
+guardian. The next drill plays a game to the end.
+
+## Down to the VM's step
+
+`make drill-kona-step` ([scripts/drills/kona-step.sh](../../scripts/drills/kona-step.sh),
+`l2-kona-game -dispute`). A claim at the last level of the game can only be countered by
+`step()`, which runs one instruction of the program in the MIPS VM on the L1. The depth
+of a claim says who posted it, so for that claim to be the dishonest player's, the
+honest one must hold the root: an account with no role posts the chain's true super
+root, and the attacker disputes it.
+
+| Step | Shown by |
+|---|---|
+| The true root | Created by an account with no role, with the bond; op-challenger agrees with it and defends it |
+| The super-root levels, 1 to 30 | The attacker answers each of op-challenger's claims with a wrong one, one level down |
+| The split, depth 31 | The attacker's first claim on the execution trace says the VM found the transition invalid, as the contract requires of an attack; op-challenger runs cannon on kona-client to answer it |
+| The execution trace, 32 to 73 | The bisection goes on over instructions; the attacker's bond reaches 60 ETH at the last level |
+| The step | op-challenger counters the attacker's last claim by `step()`: the MIPS VM on the L1 executes kona-client's instruction from the absolute prestate; no claim is posted under it |
+| The end | DEFENDER_WINS: the true root stands |
+
+kona-host replays the block from raw headers, receipts and execution witnesses, which
+it reads with `debug_getRawHeader`, `debug_getRawReceipts` and `debug_executePayload`:
+the verifier's op-reth serves the `debug` namespace for it, to the pods its network
+policies name ([infra/k8s/l2/verifier.yaml](../../infra/k8s/l2/verifier.yaml)). Without it
+the first run stopped at the split, kona-host asking 380 times and op-challenger unable
+to answer.
+
+The run on this machine, 2026-12-01 (game 189):
+
+| Moment | After |
+|---|---|
+| Depth 1, the attacker against the true root | 6 s |
+| Depth 31, the attacker's claim on the execution trace | 347 s |
+| Depth 73, the attacker's last claim, bond 60 ETH | 852 s |
+| `step()` by op-challenger | 875 s |
+| DEFENDER_WINS | 1,824 s, once every claim's clock had run out |

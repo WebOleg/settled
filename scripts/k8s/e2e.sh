@@ -13,16 +13,24 @@
 # genesis, shown activated (docs/upgrades); and kona-client, the program the CANNON_KONA
 # dispute game proves, built for the L2 with its absolute prestate (docs/faultproofs),
 # after the checks, on a runner the cluster no longer needs for them, and the
-# permissionless kona game on it, a wrong root defeated by op-challenger. The ledger can be reconciled only once the vault's
+# permissionless kona game on it: a wrong root defeated by op-challenger, and a true root
+# disputed down to the VM's step. The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
-# last lines of each one not ready.
+# last lines of each one not ready. With --part chain or --part faultproofs, runs one
+# half on its own devnet, as CI runs both at once: the chain (everything above but kona)
+# or the fault proofs (make up on the current release, kona's prestates, the kona game
+# with a wrong root, and a true root disputed down to the VM's step).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/k8s.sh
 . scripts/lib/k8s.sh
 
+part=all
+if [ "${1:-}" = "--part" ]; then
+  case "${2:-}" in chain|faultproofs) part="$2" ;; *) echo "e2e: --part is chain or faultproofs"; exit 1 ;; esac
+fi
 if [ "${1:-}" = "--diagnose" ]; then
   kc get pods -A -o wide || true
   for p in $(kc get pods -A --no-headers 2>/dev/null | awk '$4 != "Running" && $4 != "Completed" {print $1 "/" $2}'); do
@@ -42,6 +50,11 @@ step() {
 }
 
 started=$(date +%s)
+if [ "$part" = faultproofs ]; then
+  for target in up kona-prestate drill-kona-game drill-kona-step status; do step "$target"; done
+  echo "e2e: ok (faultproofs) in $(( ($(date +%s) - started) / 60 )) min"
+  exit 0
+fi
 # The L2 starts on the node release before the current one, and is upgraded to it on the
 # running chain before the bridge's checks, the drills and the fork run on it.
 L2_RELEASE=previous step up
@@ -59,5 +72,9 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild kona-prestate drill-kona-game status; do step "$target"; done
-echo "e2e: ok in $(( ($(date +%s) - started) / 60 )) min"
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild; do step "$target"; done
+if [ "$part" = all ]; then
+  for target in kona-prestate drill-kona-game drill-kona-step; do step "$target"; done
+fi
+step status
+echo "e2e: ok ($part) in $(( ($(date +%s) - started) / 60 )) min"

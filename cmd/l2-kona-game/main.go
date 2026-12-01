@@ -13,6 +13,13 @@
 //	           with a wrong output root, and records it in -game.
 //	-watch     follows that game until it resolves: the challenger's counter to the root,
 //	           then the resolution, which must be CHALLENGER_WINS.
+//	-dispute   the game played to the VM: an account with no role posts the chain's true
+//	           super root; another, the attacker, disputes it and keeps answering
+//	           op-challenger, who defends it, with wrong claims down to the last level,
+//	           across the split into the execution trace. op-challenger can only counter
+//	           the attacker's last claim by step(): the MIPS VM on the L1 runs one
+//	           instruction of kona-client from the absolute prestate. Then the game must
+//	           resolve DEFENDER_WINS.
 package main
 
 import (
@@ -96,6 +103,7 @@ func main() {
 	register := flag.Bool("register", false, "register type 9 with the interop prestate")
 	attack := flag.Bool("attack", false, "create a type 9 game with a wrong root")
 	watch := flag.Bool("watch", false, "follow the game -attack created until it resolves")
+	dispute := flag.Bool("dispute", false, "dispute a true root down to the VM's step")
 	l1URL := flag.String("l1", "http://127.0.0.1:8545", "L1 execution JSON-RPC")
 	l2URL := flag.String("l2", "http://127.0.0.1:28545", "verifier execution JSON-RPC on the L2")
 	dir := flag.String("deployer-dir", ".devnet/l2/deployer", "files of the L2 deployment, written by make l2-up")
@@ -119,8 +127,10 @@ func main() {
 		err = e.attack(ctx, *l2URL, *gameFile)
 	case *watch:
 		err = e.watch(ctx, *gameFile)
+	case *dispute:
+		err = e.dispute(ctx, *l2URL)
 	default:
-		err = errors.New("one of -register, -attack, -watch")
+		err = errors.New("one of -register, -attack, -watch, -dispute")
 	}
 	if err != nil {
 		fail(err)
@@ -425,7 +435,11 @@ type claim struct {
 	counteredBy common.Address
 	claimant    common.Address
 	value       common.Hash
+	position    *big.Int
 }
+
+// depth is the claim's depth in the game tree: its generalized index's bit length less one.
+func (c claim) depth() int { return c.position.BitLen() - 1 }
 
 func (e *env) claims(ctx context.Context, game common.Address) ([]claim, error) {
 	w, err := chaincall.Word(ctx, e.l1, game, "claimDataLen()")
@@ -439,10 +453,10 @@ func (e *env) claims(ctx context.Context, game common.Address) ([]claim, error) 
 		if err != nil {
 			return nil, err
 		}
-		if len(ws) < 5 {
+		if len(ws) < 7 {
 			return nil, fmt.Errorf("claimData(%d) returned %d words", i, len(ws))
 		}
-		c := claim{parent: chaincall.UintOf(ws[0]).Uint64(), value: ws[4]}
+		c := claim{parent: chaincall.UintOf(ws[0]).Uint64(), value: ws[4], position: chaincall.UintOf(ws[5])}
 		if c.counteredBy, err = chaincall.AddressOf(ws[1]); err != nil {
 			return nil, err
 		}
@@ -508,6 +522,217 @@ func (e *env) watch(ctx context.Context, gameFile string) error {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("game %d still in progress after %s, %d claims", rec.Index, time.Since(start).Round(time.Second), len(cs))
+		case <-time.After(6 * time.Second):
+		}
+	}
+}
+
+// DefenderIndex is the devnet mnemonic's account that posts the true root in -dispute: it
+// holds no role either.
+const DefenderIndex = 8
+
+const gameABI = `[
+ {"type":"function","name":"attack","stateMutability":"payable","inputs":[
+  {"name":"_disputed","type":"bytes32"},{"name":"_parentIndex","type":"uint256"},{"name":"_claim","type":"bytes32"}],"outputs":[]}]`
+
+// dispute plays -dispute.
+func (e *env) dispute(ctx context.Context, l2URL string) error {
+	mnemonic := os.Getenv(mnemonicEnv)
+	if mnemonic == "" {
+		return fmt.Errorf("%s is not set", mnemonicEnv)
+	}
+	funder, err := devkeys.FromMnemonic(mnemonic, 0)
+	if err != nil {
+		return err
+	}
+	defenderKey, err := devkeys.FromMnemonic(mnemonic, DefenderIndex)
+	if err != nil {
+		return err
+	}
+	attackerKey, err := devkeys.FromMnemonic(mnemonic, AttackerIndex)
+	if err != nil {
+		return err
+	}
+	challengerKey, err := rolekeys.Load(e.keys, rolekeys.Challenger)
+	if err != nil {
+		return err
+	}
+	defender := crypto.PubkeyToAddress(defenderKey.PublicKey)
+	attacker := crypto.PubkeyToAddress(attackerKey.PublicKey)
+	challenger := crypto.PubkeyToAddress(challengerKey.PublicKey)
+	// Bonds grow with depth, to 60 ETH at the deepest level: each side posts half the levels.
+	if _, err := funding.TopUp(ctx, e.l1, funder, []funding.Target{
+		{Name: "defender", Address: defender, Balance: funding.Ether(2)},
+		{Name: "attacker", Address: attacker, Balance: funding.Ether(1000)},
+		{Name: "challenger", Address: challenger, Balance: funding.Ether(1000)},
+	}); err != nil {
+		return fmt.Errorf("fund the players: %w", err)
+	}
+
+	// The true root, at the verifier's safe block.
+	l2, err := rpc.DialContext(ctx, l2URL)
+	if err != nil {
+		return fmt.Errorf("connect to the L2: %w", err)
+	}
+	defer l2.Close()
+	var safe struct {
+		Number    hexutil.Uint64 `json:"number"`
+		Timestamp hexutil.Uint64 `json:"timestamp"`
+	}
+	if err := l2.CallContext(ctx, &safe, "eth_getBlockByNumber", "safe", false); err != nil {
+		return fmt.Errorf("read the verifier's safe block: %w", err)
+	}
+	out, err := disputegame.OutputAt(ctx, l2, uint64(safe.Number))
+	if err != nil {
+		return err
+	}
+	ts := uint64(safe.Timestamp)
+	truth := e.rollup.SuperRoot(ts, out)
+	extra := disputegame.SuperExtraData(ts, e.rollup.L2ChainID, out.Root)
+	if crypto.Keccak256Hash(extra) != truth {
+		return errors.New("the extra data does not hash to the root")
+	}
+	bw, err := e.word(ctx, e.factory, "initBonds(uint32)", chaincall.UintWord(GameType))
+	if err != nil {
+		return err
+	}
+	data, err := e.factoryAB.Pack("create", uint32(GameType), [32]byte(truth), extra)
+	if err != nil {
+		return err
+	}
+	index, err := disputegame.Count(ctx, e.l1, e.factory)
+	if err != nil {
+		return err
+	}
+	if _, err := txsend.Send(ctx, e.l1, defenderKey, e.factory, chaincall.UintOf(bw), data); err != nil {
+		return fmt.Errorf("create the game: %w", err)
+	}
+	g, err := disputegame.Read(ctx, e.l1, e.factory, index)
+	if err != nil {
+		return err
+	}
+	if g.Type != GameType || g.RootClaim != truth || g.Creator != defender {
+		return fmt.Errorf("game %d is not the defender's true root", index)
+	}
+	game := g.Proxy
+	maxW, err := chaincall.Word(ctx, e.l1, game, "maxGameDepth()")
+	if err != nil {
+		return err
+	}
+	splitW, err := chaincall.Word(ctx, e.l1, game, "splitDepth()")
+	if err != nil {
+		return err
+	}
+	maxDepth, split := int(chaincall.UintOf(maxW).Int64()), int(chaincall.UintOf(splitW).Int64())
+	fmt.Printf("game             %d at %s: the true root %s of L2 block %d, by %s (no role)\n", index, game, truth, uint64(safe.Number), defender)
+	fmt.Printf("depths           super roots down to %d, the execution trace from %d to %d\n", split, split+1, maxDepth)
+
+	parsed, err := abi.JSON(strings.NewReader(gameABI))
+	if err != nil {
+		return err
+	}
+	start := time.Now()
+	since := func() int { return int(time.Since(start).Seconds()) }
+	var leaf uint64
+	for {
+		cs, err := e.claims(ctx, game)
+		if err != nil {
+			return err
+		}
+		last := uint64(len(cs) - 1)
+		c := cs[last]
+		switch {
+		case c.claimant == attacker && c.depth() == maxDepth:
+			leaf = last
+		case c.claimant == attacker:
+			// Waiting for the challenger.
+		case c.depth() < maxDepth && (last == 0 || c.claimant == challenger):
+			// The attacker's answer: a wrong claim one level down, against the last one. Its
+			// first claim of the execution trace says the VM found the transition invalid.
+			pos := new(big.Int).Lsh(c.position, 1)
+			bogus := crypto.Keccak256Hash(attacker[:], pos.Bytes())
+			if pos.BitLen()-1 == split+1 {
+				bogus[0] = 1
+			}
+			bondW, err := chaincall.Words(ctx, e.l1, game, "getRequiredBond(uint128)", common.BigToHash(pos))
+			if err != nil {
+				return err
+			}
+			mv, err := parsed.Pack("attack", [32]byte(c.value), new(big.Int).SetUint64(last), [32]byte(bogus))
+			if err != nil {
+				return err
+			}
+			if _, err := txsend.Send(ctx, e.l1, attackerKey, game, chaincall.UintOf(bondW[0]), mv); err != nil {
+				return fmt.Errorf("the attacker's move at depth %d: %w", pos.BitLen()-1, err)
+			}
+			who := "the challenger"
+			if last == 0 {
+				who = "the root"
+			}
+			if d := pos.BitLen() - 1; d == 1 || d == split || d == split+1 || d == maxDepth || d%10 == 0 {
+				fmt.Printf("depth %-10d the attacker against %s, bond %s ETH, %d s in\n", d, who, funding.FormatEther(chaincall.UintOf(bondW[0])), since())
+			}
+		default:
+			return fmt.Errorf("claim %d at depth %d by %s is no move of this game's two players", last, c.depth(), c.claimant)
+		}
+		if leaf != 0 {
+			break
+		}
+		sw, err := chaincall.Word(ctx, e.l1, game, "status()")
+		if err != nil {
+			return err
+		}
+		if st := chaincall.UintOf(sw).Uint64(); st != disputegame.InProgress {
+			return fmt.Errorf("the game resolved %s before the last level, %d s in", disputegame.StatusName(st), since())
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the game is at depth %d after %d s", c.depth(), since())
+		case <-time.After(3 * time.Second):
+		}
+	}
+	fmt.Printf("last level       the attacker's claim %d at depth %d, %d s in; only step() counters it\n", leaf, maxDepth, since())
+
+	// The challenger's step: the leaf countered with no claim under it.
+	for {
+		cs, err := e.claims(ctx, game)
+		if err != nil {
+			return err
+		}
+		if cs[leaf].counteredBy != (common.Address{}) {
+			for _, c := range cs {
+				if c.parent == leaf && c.position.Cmp(cs[leaf].position) != 0 {
+					return fmt.Errorf("the last level has a claim under it")
+				}
+			}
+			if cs[leaf].counteredBy != challenger {
+				return fmt.Errorf("the last level was countered by %s, not the challenger", cs[leaf].counteredBy)
+			}
+			fmt.Printf("step             the challenger countered it by step(), %d s in: the MIPS VM ran kona-client's instruction on the L1\n", since())
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("no step against the last level after %d s", since())
+		case <-time.After(5 * time.Second):
+		}
+	}
+	for {
+		sw, err := chaincall.Word(ctx, e.l1, game, "status()")
+		if err != nil {
+			return err
+		}
+		if st := chaincall.UintOf(sw).Uint64(); st != disputegame.InProgress {
+			if st != disputegame.DefenderWins {
+				return fmt.Errorf("the game resolved %s", disputegame.StatusName(st))
+			}
+			fmt.Printf("resolved         DEFENDER_WINS, %d s in: the true root stands\n", since())
+			fmt.Println("l2-kona-game: ok, the dispute went down to the VM's step and the truth won")
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the game is still in progress %d s in", since())
 		case <-time.After(6 * time.Second):
 		}
 	}

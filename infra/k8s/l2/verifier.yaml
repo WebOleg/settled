@@ -48,7 +48,12 @@ spec:
             - --http
             - --http.addr=0.0.0.0
             - --http.port=8545
-            - --http.api=eth,net,web3,txpool
+            # debug: op-challenger's kona-host reads raw headers and receipts
+            # (debug_getRawHeader, debug_getRawReceipts) and execution witnesses
+            # (debug_executePayload) from here to replay a block in the fault-proof VM. Only
+            # the pods its network policies name, and this machine, reach this port; on a
+            # production network the challenger has a node of its own for it.
+            - --http.api=eth,net,web3,txpool,debug
             - --ws
             - --ws.addr=0.0.0.0
             - --ws.port=8546

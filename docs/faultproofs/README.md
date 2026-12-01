@@ -11,4 +11,4 @@ the hash of its starting state, the absolute prestate.
 | Part | Where | State |
 |---|---|---|
 | [kona-client for the devnet's L1 and L2](kona.md) | `make kona-check`, `make kona-prestate` | Built in CI, in `make e2e`, with its prestate |
-| [The permissionless kona game](game.md) | `make drill-kona-game` | Type 9 registered with that prestate; op-challenger defeats a wrong root, in `make e2e` |
+| [The permissionless kona game](game.md) | `make drill-kona-game`, `make drill-kona-step` | Type 9 registered with that prestate; op-challenger defeats a wrong root, and defends a true one down to the VM's step on the L1, in `make e2e` |

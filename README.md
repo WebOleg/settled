@@ -37,16 +37,18 @@ the ledger equals what the vault on chain accounts for, to the wei.
 All of it runs on a local Kubernetes cluster closed by default, which pulls every image
 from its own registry and admits only images signed by the devnet's key, and CI builds
 it from nothing and runs it end to end on every push to `main`.
-Six incident drills break it on purpose in that run: an L2 transaction forced in
+Seven incident drills break it on purpose in that run: an L2 transaction forced in
 through the L1 past the sequencer, a wrong proposal blacklisted by the guardian in time,
-the verifier rebuilt from the L1 alone, a stopped batcher, a stopped ledger, and a wrong
-root posted by anyone in the permissionless dispute game, each with its runbook or
-write-up ([docs/drills](docs/drills/README.md)). The L2 starts
+the verifier rebuilt from the L1 alone, a stopped batcher, a stopped ledger, a wrong root
+posted by anyone in the permissionless dispute game, and a true root disputed by anyone
+down to the VM's step on the L1, each with its runbook or write-up
+([docs/drills](docs/drills/README.md)). The L2 starts
 on the node release before the current one and is upgraded to it while it runs, one
 node at a time, and the Karst hard fork is scheduled after genesis and activates on the
 running chain, each by a written checklist ([docs/upgrades](docs/upgrades/README.md)).
 That game runs kona-client, the Rust fault-proof program, built here for the devnet's L1
-and L2, and op-challenger counters the wrong root until it loses
+and L2: op-challenger counters the wrong root until it loses, and defends the true one
+down to `step()`, where the MIPS VM on the L1 executes kona-client's instruction
 ([docs/faultproofs](docs/faultproofs/README.md)). Notes on op-reth,
 kona and proving with a zkVM, read from their code, link to the upstream files they
 describe ([docs/notes](docs/notes/README.md)).

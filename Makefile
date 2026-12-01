@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate drill-kona-game
+.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate drill-kona-game drill-kona-step
 
 # The devnet runs on the local Kubernetes cluster (docs/design/kubernetes.md); kubectl
 # only ever on its context.
@@ -129,6 +129,9 @@ kona-prestate: ## kona-client for the L2 and its absolute prestate, built reprod
 drill-kona-game: ## Drill: type 9 registered with kona's prestate, op-challenger up, a wrong super root by anyone loses to the challenger (docs/faultproofs/game.md)
 	@scripts/drills/kona-game.sh
 
+drill-kona-step: ## Drill: a true root disputed down to the last level, where op-challenger's step() runs kona's instruction on the L1 MIPS VM (docs/faultproofs/game.md)
+	@scripts/drills/kona-step.sh
+
 l2-games: ## Check the proposer's dispute games against roots recomputed from the verifier
 	@go run ./cmd/l2-games --wait 15m
 
@@ -222,7 +225,7 @@ k8s-l1-check: ## Show the L1 on Kubernetes passes l1-check, finalizes, takes a b
 k8s-l2-check: ## Show the L2 on Kubernetes passes l2-check on the cluster's L1, runs unprivileged and is closed to other namespaces
 	@scripts/k8s/k8s-l2-check.sh
 
-e2e: ## The devnet end to end on a new cluster, as CI runs it: make up, isolation, the ledger reconciled, a deposit, a withdrawal, the drills; under an hour
+e2e: ## The devnet end to end on a new cluster: make up, isolation, the ledger reconciled, a deposit, a withdrawal, the drills, the fault proofs; CI runs the chain and the fault proofs at once (scripts/k8s/e2e.sh --part)
 	@scripts/k8s/e2e.sh
 
 k8s-down: ## Delete the devnet's local Kubernetes cluster and everything in it; the image caches are kept

@@ -21,6 +21,14 @@ concurrency:
 
 jobs:
   e2e:
+    # Two halves at once, each on a devnet of its own (scripts/k8s/e2e.sh --part): the
+    # chain, and the fault proofs, which take most of their time building kona and
+    # playing a game to the VM's step.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [chain, faultproofs]
+    name: e2e (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -62,7 +70,8 @@ jobs:
         # the rate limit. The build gets it as a BuildKit secret, never in a layer.
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: make e2e
+          PART: ${{ matrix.part }}
+        run: scripts/k8s/e2e.sh --part "$PART"
 
       - name: What a failed run left
         if: failure()
