@@ -1,0 +1,112 @@
+# op-challenger plays every game of type 9 on this deployment's DisputeGameFactory (the
+# ConfigMap l2-deployment) with the challenger key (the Secret l2-challenger-key): it
+# reads the chain's super roots from the verifier's op-node and its blocks from the
+# verifier's op-reth, counters every claim that disagrees, and resolves what it can. To
+# reach the VM's step it runs cannon with kona-host, both in the image, on kona-client's
+# interop prestate for this L2 (make kona-prestate), which challenger-up.sh copies into
+# the pod's volume; the pod waits for it first. The rollup config and the L1's chain
+# config are the L2's ConfigMaps; the L2 genesis is read from the deployment's volume;
+# the dependency set, of this one chain, is the ConfigMap l2-depset. One replica only.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-challenger
+spec:
+  serviceName: op-challenger
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-challenger}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-challenger}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: wait-prestate
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-challenger:v1.12.0@sha256:8603026e9782cc60de4e2b72c7c97b956fd69e796af2a6eec337edf31f558344
+          command: [sh, -ec]
+          args:
+            - |
+              mkdir -p /data/prestates
+              until [ -s /data/prestates/ready ]; do echo "waiting for the prestate"; sleep 3; done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      containers:
+        - name: op-challenger
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-challenger:v1.12.0@sha256:8603026e9782cc60de4e2b72c7c97b956fd69e796af2a6eec337edf31f558344
+          command: [sh, -ec]
+          # The prestate's file is named by its hash, which the ready file holds.
+          args:
+            - |
+              exec op-challenger \
+                --l1-eth-rpc=http://geth.settled-l1.svc.cluster.local:8545 \
+                --l1-beacon=http://beacon.settled-l1.svc.cluster.local:4000 \
+                --superroot-rpc=http://verifier-op-node:9545 \
+                --l2-eth-rpc=http://verifier-op-reth:8545 \
+                --game-types=super-cannon-kona \
+                --datadir=/data/work \
+                --cannon-bin=/usr/local/bin/cannon \
+                --cannon-kona-server=/usr/local/bin/kona-host \
+                --cannon-kona-prestate="/data/prestates/$(cat /data/prestates/ready).bin.gz" \
+                --cannon-kona-rollup-config=/config/rollup.json \
+                --cannon-kona-l2-genesis=/deployment/genesis.json \
+                --cannon-kona-l1-genesis=/l1/l1-chain-config.json \
+                --cannon-kona-depset-config=/depset/depset.json \
+                --num-confirmations=1 \
+                --metrics.enabled \
+                --metrics.port=7300
+          env:
+            - {name: HOME, value: /tmp}
+            - name: OP_CHALLENGER_GAME_FACTORY_ADDRESS
+              valueFrom: {configMapKeyRef: {name: l2-deployment, key: game-factory}}
+            - name: OP_CHALLENGER_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: l2-challenger-key, key: key}}
+          ports:
+            - {name: metrics, containerPort: 7300}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          # cannon and kona-host, when a game reaches the VM's step.
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 4Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: deployment, mountPath: /deployment, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: l1, mountPath: /l1, readOnly: true}
+            - {name: depset, mountPath: /depset, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - {name: deployment, persistentVolumeClaim: {claimName: l2-deployment, readOnly: true}}
+        - name: config
+          configMap: {name: l2-deployment, items: [{key: rollup.json, path: rollup.json}]}
+        - name: l1
+          configMap: {name: l2-l1-chain-config, items: [{key: l1-chain-config.json, path: l1-chain-config.json}]}
+        - name: depset
+          configMap: {name: l2-depset, items: [{key: depset.json, path: depset.json}]}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-challenger
+spec:
+  selector: {app.kubernetes.io/name: op-challenger}
+  ports:
+    - {name: metrics, port: 7300}

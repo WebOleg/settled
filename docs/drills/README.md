@@ -13,6 +13,7 @@ post-mortem of a run: its timeline, its impact, what it found and what follows.
 | [The verifier rebuilt from the L1](verifier-rebuild.md) | `make drill-verifier-rebuild` | The verifier's data is lost, and peer-to-peer cannot be trusted |
 | [A stopped batcher](batcher-stopped.md) | `make alert-drill` | No batch reaches the L1 |
 | [A stopped ledger](ledger-down.md) | `make bridge-drill` | The ledger's PostgreSQL is down |
+| [A wrong root in the permissionless game](../faultproofs/game.md) | `make drill-kona-game` | Anyone posts a wrong super root, with a bond, in the kona dispute game |
 
 ## What the first runs found
 

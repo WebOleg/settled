@@ -131,6 +131,13 @@ func run(ctx context.Context, l1URL, l2URL, nodeURL, dir, keys string, blacklist
 			failed++
 			continue
 		}
+		// A game of another type is no proposal of the proposer's: anyone may create a
+		// permissionless one, and op-challenger, not this check, answers it
+		// (docs/faultproofs/game.md).
+		if g.Type != GameType {
+			fmt.Printf("other game %-3d type %d, by %s, %s: not a proposal\n", i, g.Type, g.Creator, disputegame.StatusName(g.Status))
+			continue
+		}
 		problems, summary := checkGame(ctx, g, proposer, rollup, l2, node)
 		if len(problems) > 0 {
 			handled, note := wrongGame(ctx, l1, g, blacklist, keys)

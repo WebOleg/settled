@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate
+.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate drill-kona-game
 
 # The devnet runs on the local Kubernetes cluster (docs/design/kubernetes.md); kubectl
 # only ever on its context.
@@ -125,6 +125,9 @@ kona-check: ## kona, patched for the devnet's L1, with the L2's configs: its reg
 
 kona-prestate: ## kona-client for the L2 and its absolute prestate, built reproducibly in Docker (linux/amd64); results in .devnet/kona
 	@scripts/faultproofs/kona-prestate.sh
+
+drill-kona-game: ## Drill: type 9 registered with kona's prestate, op-challenger up, a wrong super root by anyone loses to the challenger (docs/faultproofs/game.md)
+	@scripts/drills/kona-game.sh
 
 l2-games: ## Check the proposer's dispute games against roots recomputed from the verifier
 	@go run ./cmd/l2-games --wait 15m

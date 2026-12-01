@@ -86,17 +86,28 @@ if ! (cd "$src" && KONA_CUSTOM_CONFIGS=true KONA_CUSTOM_CONFIGS_DIR="$out/config
   tail -25 "$out/prestate.log" | cut -c1-220
   fail "the prestate build failed after $(( ($(date +%s) - t0) / 60 )) min; the log is $out/prestate.log"
 fi
-art="$src/rust/kona/prestate-artifacts-cannon"
-cp "$art/prestate-proof.json" "$art/prestate.bin.gz" "$out/"
-hash="$(jq -r '.pre' "$out/prestate-proof.json")"
-[[ "$hash" =~ ^0x[0-9a-f]{64}$ ]] || fail "no absolute prestate in prestate-proof.json: $hash"
-# The program carries the configs it was built with: the chain's name and its L1's id.
-# Searched in the unpacked state, not through a pipe: grep -q stops at the first match,
-# and the writer's broken pipe would fail the pipeline.
-gunzip -c "$out/prestate.bin.gz" >"$out/prestate.bin"
-for want in settled-devnet "\"chainId\": *$(jq -r '.l1_chain_id' .devnet/l2/deployer/rollup.json)"; do
-  LC_ALL=C grep -aqE "$want" "$out/prestate.bin" || fail "$want is not in the program: the custom configs were not embedded"
+# Two programs: kona-client, for games on one chain's output roots, and its interop
+# variant, for games on super roots, which this deployment plays (type 9,
+# SUPER_CANNON_KONA). Each kept with its hash, as <hash>.bin.gz too, the name
+# op-challenger looks a prestate up by.
+l1id="$(jq -r '.l1_chain_id' .devnet/l2/deployer/rollup.json)"
+for v in cannon:prestate cannon-interop:prestate-interop; do
+  art="$src/rust/kona/prestate-artifacts-${v%%:*}"
+  name="${v#*:}"
+  hash="$(jq -r '.pre' "$art/prestate-proof.json")"
+  [[ "$hash" =~ ^0x[0-9a-f]{64}$ ]] || fail "no absolute prestate in ${v%%:*}'s prestate-proof.json: $hash"
+  mkdir -p "$out/$name"
+  cp "$art/prestate-proof.json" "$out/$name/"
+  cp "$art/prestate.bin.gz" "$out/$name/$hash.bin.gz"
+  # The program carries the configs it was built with: the chain's name and its L1's id.
+  # Searched in the unpacked state, not through a pipe: grep -q stops at the first
+  # match, and the writer's broken pipe would fail the pipeline.
+  gunzip -c "$art/prestate.bin.gz" >"$out/$name/state.bin"
+  for want in settled-devnet "\"chainId\": *$l1id"; do
+    LC_ALL=C grep -aqE "$want" "$out/$name/state.bin" || fail "$want is not in ${v%%:*}'s program: the custom configs were not embedded"
+  done
+  rm -f "$out/$name/state.bin"
+  echo "$hash" >"$out/$name.hash"
+  echo "kona-prestate: ${v%%:*}: absolute prestate $hash; settled-devnet and its L1 in the program"
 done
-rm -f "$out/prestate.bin"
-echo "$hash" >"$out/prestate.hash"
-echo "kona-prestate: ok, absolute prestate $hash, built in $(( ($(date +%s) - t0) / 60 )) min; settled-devnet and its L1 in the program"
+echo "kona-prestate: ok, built in $(( ($(date +%s) - t0) / 60 )) min"

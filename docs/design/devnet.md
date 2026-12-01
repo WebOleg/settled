@@ -60,8 +60,8 @@ split follows the role fields of the op-deployer intent file.
 |---|---|---|---|
 | `deployer` | none, it signs the deployment | deploy the contracts; holds no role after that | 100 ETH |
 | `superchain-admin` | `SuperchainProxyAdminOwner` | upgrade the superchain contracts | 0 |
-| `guardian` | `SuperchainGuardian` | pause the system in an emergency | 0 |
-| `chain-admin` | `l1ProxyAdminOwner`, `l2ProxyAdminOwner` | upgrade this chain's contracts | 0 |
+| `guardian` | `SuperchainGuardian` | pause the system in an emergency; blacklist a wrong dispute game | 5 ETH |
+| `chain-admin` | `l1ProxyAdminOwner`, `l2ProxyAdminOwner` | upgrade this chain's contracts; own the DisputeGameFactory, and so register a game type | 1 ETH |
 | `system-config-owner` | `systemConfigOwner` | change chain parameters such as the gas limit | 0 |
 | `sequencer` | `unsafeBlockSigner` | sign unsafe blocks for peer-to-peer gossip | 0 |
 | `batcher` | `batcher` | post batches to the L1 | 20 ETH |
@@ -78,7 +78,7 @@ How the keys are handled, in [internal/rolekeys](../../internal/rolekeys):
   anything uses the key.
 - Keys are never printed. `addresses.json` in the same folder lists the addresses.
 
-`make l2-fund` tops the four paying accounts up to the balances above from the first
+`make l2-fund` tops the paying accounts up to the balances above from the first
 devnet account, in [internal/funding](../../internal/funding). It sends only the
 difference, so running it again sends nothing to an account that is already funded.
 

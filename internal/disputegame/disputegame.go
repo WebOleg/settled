@@ -25,6 +25,14 @@ const (
 	DefenderWins   = 2
 )
 
+// Game types the devnet uses (Types.sol): its proposer's, which only the proposer may
+// create, and the permissionless kona one on super roots.
+const (
+	PermissionedCannon = 1
+	SuperPermissioned  = 5
+	SuperCannonKona    = 9
+)
+
 // StatusName returns the name of a game status.
 func StatusName(s uint64) string {
 	switch s {
@@ -46,7 +54,7 @@ type Game struct {
 	RootClaim common.Hash
 	Timestamp uint64 // the L2 timestamp the super root is for (l2SequenceNumber)
 	Creator   common.Address
-	Proposer  common.Address // the proposer the game accepts
+	Proposer  common.Address // the proposer a permissioned game accepts; zero for others
 	Status    uint64
 	Respected bool // the game type was the respected one when the game was created
 }
@@ -95,8 +103,12 @@ func Read(ctx context.Context, c chaincall.Caller, factory common.Address, index
 	if g.Creator, err = addr("gameCreator()"); err != nil {
 		return g, err
 	}
-	if g.Proposer, err = addr("proposer()"); err != nil {
-		return g, err
+	// Only a permissioned game names the one proposer it accepts; anyone may create the
+	// others, which have no proposer().
+	if g.Type == PermissionedCannon || g.Type == SuperPermissioned {
+		if g.Proposer, err = addr("proposer()"); err != nil {
+			return g, err
+		}
 	}
 	if g.Status, err = num("status()"); err != nil {
 		return g, err

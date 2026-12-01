@@ -35,6 +35,10 @@ is tied to this devnet:
 | kona-registry with them | Its tests pass natively; the L1 embedded; the rollup config it derives for the L2 equal to op-node's in every consensus field compared (`make kona-check` stops here, in minutes) |
 | The program and its prestate | The upstream reproducible build in Docker (linux/amd64), as release prestates are built; the absolute prestate's hash; the chain's name and its L1's id found in the program |
 
+Two builds of kona-client for the same devnet on an arm64 Mac, one from nothing (19 min
+under emulation) and one on Docker's cache (5 min), gave the same absolute prestate,
+`0x03a2036b...84c0`.
+
 The prestate holds the L2's genesis, so each new devnet has its own: `make e2e` builds it
 after the checks. In the one run that built it beside them, from `make up` on (e2e run
 46607589329), the sequencer's op-node pod was gone in the middle of its upgrade and the

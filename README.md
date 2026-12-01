@@ -14,7 +14,7 @@ Everything runs on one machine and needs no cloud account.
 
 ## Status
 
-Stages 1 to 8 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
+Stages 1 to 9 are done. A local proof-of-stake L1 runs, the L2 contracts are deployed
 on it, the L2 sequencer produces blocks and the batcher posts them to the L1 as blobs,
 so the L2 safe head follows the L1. A verifier node derives the same chain from the L1
 and receives new blocks from the sequencer over peer-to-peer. The proposer posts the L2
@@ -44,6 +44,9 @@ with its runbook and post-mortem ([docs/drills](docs/drills/README.md)). The L2 
 on the node release before the current one and is upgraded to it while it runs, one
 node at a time, and the Karst hard fork is scheduled after genesis and activates on the
 running chain, each by a written checklist ([docs/upgrades](docs/upgrades/README.md)).
+kona-client, the Rust fault-proof program, is built for the devnet's L1 and L2, and a
+wrong root posted by anyone in the permissionless kona dispute game is countered by
+op-challenger and loses ([docs/faultproofs](docs/faultproofs/README.md)).
 This file describes only what exists and grows with the code.
 
 The rules the code follows are in [ENGINEERING.md](ENGINEERING.md). The plan is in

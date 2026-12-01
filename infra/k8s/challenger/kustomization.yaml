@@ -1,0 +1,11 @@
+# op-challenger, the honest player of the L2's permissionless kona dispute games (type 9,
+# SUPER_CANNON_KONA; docs/faultproofs/game.md). Started by scripts/faultproofs/challenger-up.sh
+# once kona's interop prestate for this L2 is built, beside the L2 in its namespace;
+# its network policies are with the L2's and the L1's.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: settled-l2
+labels:
+  - pairs: {app.kubernetes.io/part-of: settled-l2}
+resources:
+  - challenger.yaml

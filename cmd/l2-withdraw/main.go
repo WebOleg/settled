@@ -281,10 +281,15 @@ func waitForGame(ctx context.Context, e *env, wBlock uint64, slot common.Hash) (
 		if err != nil {
 			return disputegame.Game{}, disputegame.Output{}, err
 		}
-		if count > 0 {
-			g, err := disputegame.Read(ctx, e.l1, e.factory, count-1)
+		// The newest game of the respected type: a game of another type, which anyone
+		// may create, is no proposal and proves nothing.
+		for i := count; i > 0 && i+10 > count; i-- {
+			g, err := disputegame.Read(ctx, e.l1, e.factory, i-1)
 			if err != nil {
 				return g, disputegame.Output{}, err
+			}
+			if g.Type != GameType {
+				continue
 			}
 			number, err := e.rollup.BlockAt(g.Timestamp)
 			if err != nil {
@@ -293,6 +298,7 @@ func waitForGame(ctx context.Context, e *env, wBlock uint64, slot common.Hash) (
 			if number >= wBlock {
 				return checkGame(ctx, e, g, number, slot, time.Since(started))
 			}
+			break
 		}
 		select {
 		case <-ctx.Done():

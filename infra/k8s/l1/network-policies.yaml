@@ -65,9 +65,9 @@ spec:
     - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
       ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]
 ---
-# The L2's clients of the L1 (infra/k8s/l2): its rollup nodes, batcher, proposer and the
-# Job that deploys its contracts reach geth's JSON-RPC; the rollup nodes reach the
-# beacon node's API for blobs. Named by namespace and by each pod's name label: any
+# The L2's clients of the L1 (infra/k8s/l2): its rollup nodes, batcher, proposer,
+# challenger and the Job that deploys its contracts reach geth's JSON-RPC; the rollup
+# nodes and the challenger reach the beacon node's API for blobs. Named by namespace and by each pod's name label: any
 # other pod in settled-l2 stays refused.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -81,7 +81,7 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}
           podSelector:
             matchExpressions:
-              - {key: app.kubernetes.io/name, operator: In, values: [op-node, verifier-op-node, op-batcher, op-proposer, l2-deploy]}
+              - {key: app.kubernetes.io/name, operator: In, values: [op-node, verifier-op-node, op-batcher, op-proposer, op-challenger, l2-deploy]}
       ports: [{protocol: TCP, port: 8545}]
 ---
 apiVersion: networking.k8s.io/v1
@@ -96,7 +96,7 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}
           podSelector:
             matchExpressions:
-              - {key: app.kubernetes.io/name, operator: In, values: [op-node, verifier-op-node]}
+              - {key: app.kubernetes.io/name, operator: In, values: [op-node, verifier-op-node, op-challenger]}
       ports: [{protocol: TCP, port: 4000}]
 ---
 # Prometheus scrapes the L1's metrics (infra/k8s/observability).

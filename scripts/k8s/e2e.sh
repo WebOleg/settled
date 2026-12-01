@@ -12,7 +12,8 @@
 # upgraded to the current one while it runs; and the Karst hard fork, scheduled after
 # genesis, shown activated (docs/upgrades); and kona-client, the program the CANNON_KONA
 # dispute game proves, built for the L2 with its absolute prestate (docs/faultproofs),
-# after the checks, on a runner the cluster no longer needs for them. The ledger can be reconciled only once the vault's
+# after the checks, on a runner the cluster no longer needs for them, and the
+# permissionless kona game on it, a wrong root defeated by op-challenger. The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
 # last lines of each one not ready.
@@ -58,5 +59,5 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild kona-prestate status; do step "$target"; done
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild kona-prestate drill-kona-game status; do step "$target"; done
 echo "e2e: ok in $(( ($(date +%s) - started) / 60 )) min"

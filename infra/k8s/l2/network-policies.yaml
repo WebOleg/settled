@@ -103,6 +103,8 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
       ports: [{protocol: TCP, port: 8551}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-challenger}}}]
+      ports: [{protocol: TCP, port: 8545}]
     # This machine, through a node port: from outside the cluster only.
     - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
       ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]
@@ -134,6 +136,8 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-proposer}}}]
       ports: [{protocol: TCP, port: 9545}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-challenger}}}]
+      ports: [{protocol: TCP, port: 9545}]
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
       ports: [{protocol: TCP, port: 9222}]
     # This machine, through a node port: from outside the cluster only.
@@ -152,6 +156,25 @@ spec:
       ports: [{protocol: TCP, port: 9545}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
       ports: [{protocol: TCP, port: 8545}]
+---
+# op-challenger (infra/k8s/challenger): the verifier's super roots and blocks, the L1's
+# blocks and blobs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-challenger-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-challenger}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
+      ports: [{protocol: TCP, port: 4000}]
 ---
 # The bridge's and observability's clients of the L2: the payer sends to the sequencer;
 # the deposit indexer and the vault exporter read the verifier; Prometheus scrapes each
