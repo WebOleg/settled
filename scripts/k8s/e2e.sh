@@ -12,8 +12,7 @@
 # upgraded to the current one while it runs; and the Karst hard fork, scheduled after
 # genesis, shown activated (docs/upgrades); and kona-client, the program the CANNON_KONA
 # dispute game proves, built for the L2 with its absolute prestate (docs/faultproofs),
-# after the checks: built beside them on the same runner, it disturbed the cluster. The
-# ledger can be reconciled only once the vault's
+# after the checks, on a runner the cluster no longer needs for them. The ledger can be reconciled only once the vault's
 # deployment is final, which takes two L1 epochs after it is batched: that is waited
 # for. With --diagnose, prints what a failed run leaves to look at: every pod and the
 # last lines of each one not ready.

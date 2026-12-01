@@ -91,8 +91,12 @@ cp "$art/prestate-proof.json" "$art/prestate.bin.gz" "$out/"
 hash="$(jq -r '.pre' "$out/prestate-proof.json")"
 [[ "$hash" =~ ^0x[0-9a-f]{64}$ ]] || fail "no absolute prestate in prestate-proof.json: $hash"
 # The program carries the configs it was built with: the chain's name and its L1's id.
+# Searched in the unpacked state, not through a pipe: grep -q stops at the first match,
+# and the writer's broken pipe would fail the pipeline.
+gunzip -c "$out/prestate.bin.gz" >"$out/prestate.bin"
 for want in settled-devnet "\"chainId\": *$(jq -r '.l1_chain_id' .devnet/l2/deployer/rollup.json)"; do
-  gunzip -c "$out/prestate.bin.gz" | LC_ALL=C grep -aqE "$want" || fail "$want is not in the program: the custom configs were not embedded"
+  LC_ALL=C grep -aqE "$want" "$out/prestate.bin" || fail "$want is not in the program: the custom configs were not embedded"
 done
+rm -f "$out/prestate.bin"
 echo "$hash" >"$out/prestate.hash"
 echo "kona-prestate: ok, absolute prestate $hash, built in $(( ($(date +%s) - t0) / 60 )) min; settled-devnet and its L1 in the program"
