@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate drill-kona-game drill-kona-step
+.PHONY: help up down status reset obs-up obs-check obs-password alert-drill check check-docs check-images check-k8s check-shell check-secrets check-go check-contracts check-bridge check-vuln contracts-snapshot contracts-slither-record l1-up l1-check l1-blob-check l1-logs l1-reset l2-keys l2-fund l2-verify l2-up l2-check l2-games l2-deposit l2-withdraw l2-load l2-logs l2-reset vault-deploy vault-verify vault-upgrade vault-timelock-move vault-payer vault-payer-rotate vault-check vault-reset bridge-up bridge-check suspense-list withdrawal-check deposit-check bridge-drill bridge-logs bridge-reset k8s-up k8s-check k8s-down k8s-l1-check k8s-l2-check e2e drill-forced-tx drill-bad-proposal drill-verifier-rebuild l2-fork-check l2-upgrade kona-check kona-prestate drill-kona-game drill-kona-step drill-sequencer-failover
 
 # The devnet runs on the local Kubernetes cluster (docs/design/kubernetes.md); kubectl
 # only ever on its context.
@@ -129,6 +129,9 @@ kona-prestate: ## kona-client for the L2 and its absolute prestate, built reprod
 drill-kona-game: ## Drill: type 9 registered with kona's prestate, op-challenger up, a wrong super root by anyone loses to the challenger (docs/faultproofs/game.md)
 	@scripts/drills/kona-game.sh
 
+drill-sequencer-failover: ## Drill: the leading sequencer's machine lost; another conductor takes the lead with no block replaced, and the lost one rejoins (docs/drills/sequencer-failover.md)
+	@scripts/drills/sequencer-failover.sh
+
 drill-kona-step: ## Drill: a true root disputed down to the last level, where op-challenger's step() runs kona's instruction on the L1 MIPS VM (docs/faultproofs/game.md)
 	@scripts/drills/kona-step.sh
 
@@ -240,7 +243,7 @@ obs-up: ## Start Prometheus, Alertmanager, Grafana and the vault exporter on the
 	@docker run --rm --entrypoint amtool -v "$(CURDIR)/infra/observability:/c:ro" $(AM_IMAGE) check-config /c/alertmanager.yml
 	@scripts/k8s/k8s-obs.sh
 
-obs-check: ## Show that all eleven targets are scraped, every panel has data and every alert rule matches its tile
+obs-check: ## Show that every target is scraped, every panel has data and every alert rule matches its tile
 	@scripts/observability/obs-check.sh
 
 alert-drill: ## Stop the batcher, see its alerts fire and reach Alertmanager, start it, see them clear

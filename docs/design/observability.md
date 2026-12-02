@@ -109,8 +109,8 @@ dashboard follows three rules:
 | Admin password created once by `obs-init.sh`, read by Grafana from a file | It is not in a manifest, an env file or a command line: Grafana reads it from the Secret `grafana`. The file is 644 so the commands that load it can read it; its folder is 700, so nobody else on this machine can reach it. `make obs-password` copies it to the clipboard without printing it. |
 | Update checks, usage reporting, the news feed and Gravatar off | A local tool should not call out. |
 
-`make obs-check` shows that all fourteen targets are up and each of the twelve jobs reports
-series; that Grafana is healthy, the admin password works and the home page is this
+`make obs-check` shows that all 21 targets are up (each sequencer pair and conductor is
+one) and each of the thirteen jobs reports series; that Grafana is healthy, the admin password works and the home page is this
 dashboard; that an anonymous visitor reads every panel and cannot write; that every query
 of every panel, closed rows included, returns data from Prometheus, names its chain and
 shows over the 30 minutes on screen the same series as now; and it prints each tile with

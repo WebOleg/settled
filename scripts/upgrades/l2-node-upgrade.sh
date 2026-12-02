@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Moves every node of the running L2 to the release the devnet's manifests pin
 # (infra/k8s/l2), one at a time, by the checklist in docs/upgrades/node-release.md: the
-# verifier first, op-reth then op-node, and only once it follows the sequencer again,
-# the sequencer, op-reth then op-node. Each step applies that one StatefulSet as the
-# manifests render it for the internal registry (promoted and signed, scripts/lib/k8s.sh),
-# waits for it, and shows what changed: the version the node reports, and that it is in
-# step with the other node, hash for hash. A step is done only once the node reports
-# the release its image is tagged with. A node already on the release is left as it
-# is. make e2e starts the L2 on the previous release (L2_RELEASE=previous) and runs
-# this; on a devnet already on the release it changes nothing.
+# verifier first, op-reth then op-node, and only once it follows the sequencers again,
+# the three sequencers, one pair at a time: 2, 1, then 0. A pair whose conductor leads
+# hands the lead to another first, and its conductor is paused while it restarts and
+# resumed once it has caught up (docs/drills/sequencer-failover.md), so blocks never stop.
+# Each step applies the manifests as they render for the internal registry (promoted
+# and signed, scripts/lib/k8s.sh), the sequencers' behind a partition lowered one pod at
+# a time, and shows what changed: the version each node reports, and that it is in step,
+# hash for hash. A step is done only once the node reports the release its image is
+# tagged with. A node already on the release is left as it is. make e2e starts the L2 on
+# the previous release (L2_RELEASE=previous) and runs this; on a devnet already on the
+# release it changes nothing.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -16,6 +19,8 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/k8s.sh
 # shellcheck source=scripts/lib/supply.sh
 . scripts/lib/supply.sh
+# shellcheck source=scripts/lib/conductor.sh
+. scripts/lib/conductor.sh
 k8s_tools
 ns=settled-l2
 SEQ_EL="http://127.0.0.1:18545"
@@ -43,12 +48,30 @@ image_in() { awk '/^ *(- )?image: / { sub(/^ *(- )?image: /, ""); print; exit }'
 # release <name>: the release the manifests pin for that StatefulSet, the tag of its
 # image (the rendered manifests name the internal registry's copy by digest alone).
 release() { image_in "$(pick "$1" "$manifests")" | sed -n 's#^.*:\(v[0-9][^@]*\)@sha256:[0-9a-f]*$#\1#p'; }
-# reports <name>: the version the node of that StatefulSet reports.
+# reports <name> [<i>]: the version the node of that StatefulSet reports; for the
+# sequencers, pod i's.
 reports() {
   case "$1" in
-    verifier-op-reth) el_version "$VER_EL" ;; op-reth) el_version "$SEQ_EL" ;;
-    verifier-op-node) node_version "$VER_NODE" ;; op-node) node_version "$SEQ_NODE" ;;
+    verifier-op-reth) el_version "$VER_EL" ;;
+    verifier-op-node) node_version "$VER_NODE" ;;
+    op-reth) _pf_rpc "$ns" "op-reth-$2" 8545 web3_clientVersion '[]' 2>/dev/null | jq -r '. // empty' || true ;;
+    op-node) sequencer_rpc "$ns" "$2" optimism_version '[]' 2>/dev/null | jq -r '. // empty' || true ;;
   esac
+}
+# seq_head <i> [<head>]: op-node i's head (unsafe_l2 by default).
+seq_head() { sequencer_rpc "$ns" "$1" optimism_syncStatus '[]' 2>/dev/null | jq -r --arg h "${2:-unsafe_l2}" '.[$h].number // empty' || true; }
+# pod_on <pod> <statefulset>: the pod runs the StatefulSet's newest spec and is ready.
+pod_on() {
+  [ "$(kc -n "$ns" get pod "$1" -o jsonpath='{.metadata.labels.controller-revision-hash}' 2>/dev/null)" = \
+    "$(kc -n "$ns" get statefulset "$2" -o jsonpath='{.status.updateRevision}')" ] &&
+    [ "$(kc -n "$ns" get pod "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = True ]
+}
+partition() {
+  local s
+  for s in op-reth op-node; do
+    kc -n "$ns" patch statefulset "$s" --type=merge -p "{\"spec\":{\"updateStrategy\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"partition\":$1}}}}" >/dev/null ||
+      fail "could not set $s's partition to $1"
+  done
 }
 # on <version> <release>: op-reth reports op-reth/<release>-<commit>/<target>, op-node
 # <release> or <release>-<meta>.
@@ -79,13 +102,13 @@ for s in verifier-op-reth verifier-op-node op-reth op-node; do
 done
 
 echo "== Before =="
-echo "sequencer        $(el_version "$SEQ_EL"), op-node $(node_version "$SEQ_NODE")"
+echo "sequencers       $(for i in 0 1 2; do printf '%s %s; ' "$(reports op-reth "$i")" "$(reports op-node "$i")"; done)"
 echo "verifier         $(el_version "$VER_EL"), op-node $(node_version "$VER_NODE")"
 safe_now="$(head_of "$VER_NODE" safe_l2)"
 num "$safe_now" || fail "the verifier's op-node does not answer on $VER_NODE"
 in_step "$((safe_now - 1))"
 
-for s in verifier-op-reth verifier-op-node op-reth op-node; do
+for s in verifier-op-reth verifier-op-node; do
   doc="$(pick "$s")"
   [ -n "$doc" ] || fail "no StatefulSet $s in the manifests"
   want="$(image_in "$doc")"
@@ -95,7 +118,6 @@ for s in verifier-op-reth verifier-op-node op-reth op-node; do
     echo "already          on the release: ${want##*/}"
     continue
   fi
-  case "$s" in verifier-*) node="$VER_NODE" ;; *) node="$SEQ_NODE" ;; esac
   to="$(release "$s")"
   was="$(reports "$s")"
   [ -n "$was" ] || fail "$s does not report its version before the step"
@@ -110,24 +132,91 @@ for s in verifier-op-reth verifier-op-node op-reth op-node; do
     sleep 1
   done
   echo "upgraded         $s: $was -> $is, $(($(date +%s) - t0)) s after the step"
-  if [ "$node" = "$SEQ_NODE" ]; then
-    # The sequencer builds the blocks: how long it made none.
-    until h="$(head_of "$SEQ_NODE" unsafe_l2)"; num "$h" && [ "$h" -gt $((head_before + 2)) ]; do
-      [ $(($(date +%s) - t0)) -lt 600 ] || fail "the sequencer makes no block 600 s after $s"
-      sleep 1
-    done
-    echo "blocks again     the sequencer past block $((head_before + 2)), $(($(date +%s) - t0)) s after the step"
-  fi
   in_step "$safe_before"
 done
 
+# The sequencers, pair by pair, behind a partition: the new spec is applied with every
+# pod held back, then the partition is lowered to let one pair at a time through.
+seq_docs="$(pick op-reth)
+---
+$(pick op-node)"
+if [ "$(running op-reth)" = "$(image_in "$(pick op-reth)")" ] && [ "$(running op-node)" = "$(image_in "$(pick op-node)")" ] &&
+  pod_on op-reth-0 op-reth && pod_on op-node-0 op-node; then
+  echo
+  echo "== sequencers =="
+  echo "already          on the release: $(image_in "$(pick op-node)" | sed 's#.*/##')"
+  # A run stopped midway may have left a conductor paused: the cluster made whole again.
+  conductor_form "$ns" | tail -1 || fail "the conductor cluster is not whole"
+else
+  partition 3
+  kc apply -f - >/dev/null <<<"$seq_docs" || fail "could not apply the sequencers"
+  for i in 2 1 0; do
+    echo
+    echo "== sequencer $i (op-reth-$i, op-node-$i) =="
+    leader="$(conductor_leader "$ns")" || fail "no one conductor leads before sequencer $i"
+    if [ "$leader" = "$i" ]; then
+      t0="$(date +%s)"
+      conductor_rpc "$ns" "$i" conductor_transferLeader '[]' >/dev/null || fail "op-conductor-$i did not hand over the lead"
+      until leader="$(conductor_leader "$ns" 2>/dev/null)" && [ "$leader" != "$i" ] &&
+        active="$(conductor_active "$ns" 2>/dev/null)" && [ "$active" = "$leader" ]; do
+        [ $(($(date +%s) - t0)) -lt 120 ] || fail "the lead did not move off op-conductor-$i in 120 s"
+        sleep 1
+      done
+      echo "handed over      op-conductor-$i to op-conductor-$leader, op-node-$leader sequences, $(($(date +%s) - t0)) s"
+    fi
+    active="$(conductor_active "$ns")" || fail "no one sequencer sequences before sequencer $i"
+    conductor_rpc "$ns" "$i" conductor_pause '[]' >/dev/null || fail "could not pause op-conductor-$i"
+    safe_before="$(head_of "$VER_NODE" safe_l2)"; head_before="$(seq_head "$active")"
+    if ! num "$safe_before" || ! num "$head_before"; then fail "the L2 does not answer before sequencer $i"; fi
+    t0="$(date +%s)"
+    was="$(reports op-reth "$i") / op-node $(reports op-node "$i")"
+    partition "$i"
+    until pod_on "op-reth-$i" op-reth && pod_on "op-node-$i" op-node; do
+      [ $(($(date +%s) - t0)) -lt 600 ] || fail "sequencer $i is not back on the new spec after 600 s"
+      sleep 2
+    done
+    for s in op-reth op-node; do
+      to="$(release "$s")"
+      until is="$(reports "$s" "$i")"; [ -n "$is" ] && on "$is" "$to"; do
+        [ $(($(date +%s) - t0)) -lt 600 ] || fail "$s-$i reports ${is:-nothing} 600 s after the step, not $to"
+        sleep 1
+      done
+    done
+    # Caught up: its unsafe head within 2 blocks of the sequencing one's, the same block.
+    until a="$(seq_head "$active")" && b="$(seq_head "$i")" && num "$a" && num "$b" && [ $((a - b)) -le 2 ]; do
+      [ $(($(date +%s) - t0)) -lt 600 ] || fail "sequencer $i is not caught up after 600 s: ${b:-?} of ${a:-?}"
+      sleep 1
+    done
+    n=$((b - 1))
+    x="$(_pf_rpc "$ns" "op-reth-$i" 8545 eth_getBlockByNumber "[\"$(printf '0x%x' "$n")\",false]" | jq -r '.hash // empty')"
+    # The verifier hears of the block over p2p a moment later: wait up to 30 s for it.
+    t1="$(date +%s)"
+    until y="$(hash_at "$VER_EL" "$n")"; [ -n "$y" ] || [ $(($(date +%s) - t1)) -ge 30 ]; do sleep 1; done
+    [ -n "$x" ] && [ "$x" = "$y" ] || fail "block $n: sequencer $i has ${x:-nothing}, the verifier ${y:-nothing}"
+    conductor_rpc "$ns" "$i" conductor_resume '[]' >/dev/null || fail "could not resume op-conductor-$i"
+    head_after="$(seq_head "$active")"
+    echo "upgraded         $was -> $(reports op-reth "$i") / op-node $(reports op-node "$i"), caught up, its conductor resumed, $(($(date +%s) - t0)) s"
+    echo "blocks           op-node-$active made blocks $head_before to $head_after while it restarted; block $n the same as the verifier's"
+    in_step "$safe_before"
+  done
+  partition 0
+  conductor_form "$ns" | tail -1 || fail "the conductor cluster is not whole after the upgrade"
+fi
+
 echo
 echo "== After =="
-for s in verifier-op-reth verifier-op-node op-reth op-node; do
+for s in verifier-op-reth verifier-op-node; do
   [ "$(running "$s")" = "$(image_in "$(pick "$s")")" ] || fail "$s is not on the release"
   on "$(reports "$s")" "$(release "$s")" || fail "$s reports $(reports "$s"), not $(release "$s")"
 done
-echo "sequencer        $(el_version "$SEQ_EL"), op-node $(node_version "$SEQ_NODE")"
+for s in op-reth op-node; do
+  [ "$(running "$s")" = "$(image_in "$(pick "$s")")" ] || fail "$s is not on the release"
+  for i in 0 1 2; do
+    pod_on "$s-$i" "$s" || fail "$s-$i does not run the release's spec"
+    on "$(reports "$s" "$i")" "$(release "$s")" || fail "$s-$i reports $(reports "$s" "$i"), not $(release "$s")"
+  done
+done
+echo "sequencers       $(for i in 0 1 2; do printf '%s %s; ' "$(reports op-reth "$i")" "$(reports op-node "$i")"; done)"
 echo "verifier         $(el_version "$VER_EL"), op-node $(node_version "$VER_NODE")"
 scripts/devnet/l2-check.sh >/tmp/l2-node-upgrade-check.txt 2>&1 || { tail -15 /tmp/l2-node-upgrade-check.txt; fail "l2-check fails after the upgrade"; }
 tail -1 /tmp/l2-node-upgrade-check.txt

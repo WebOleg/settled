@@ -28,6 +28,11 @@ spec:
       ports: [{protocol: TCP, port: 8551}]
     - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
       ports: [{protocol: TCP, port: 9222}]
+    # The other sequencers, peer-to-peer; its conductor, which it asks before it gossips.
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 8547}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: geth}}}]
       ports: [{protocol: TCP, port: 8545}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l1}}, podSelector: {matchLabels: {app.kubernetes.io/name: beacon}}}]
@@ -45,6 +50,12 @@ spec:
       ports: [{protocol: TCP, port: 9545}]
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
       ports: [{protocol: TCP, port: 9222}]
+    # The other sequencers, peer-to-peer; the conductors, which read its status and
+    # start or stop its sequencing through the admin API.
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9222}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 9545}]
     # This machine, through a node port: from outside the cluster only.
     - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
       ports: [{protocol: TCP, port: 9545}]
@@ -59,6 +70,11 @@ spec:
   ingress:
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
       ports: [{protocol: TCP, port: 8551}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    # The other sequencers' op-reths: transactions.
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 30303}]
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}}]
       ports: [{protocol: TCP, port: 8545}]
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-reth}}}]
@@ -66,6 +82,49 @@ spec:
     # This machine, through a node port: from outside the cluster only.
     - from: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.244.0.0/16]}}]
       ports: [{protocol: TCP, port: 8545}, {protocol: TCP, port: 8546}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-reth-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 30303}]
+---
+# The conductors: each reads its op-node and op-reth and drives its op-node; raft with
+# the other two. Their API takes only the op-nodes; Prometheus reads their metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-conductor-out
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 9545}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-reth}}}]
+      ports: [{protocol: TCP, port: 8545}]
+    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 50050}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: op-conductor-in
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
+      ports: [{protocol: TCP, port: 8547}]
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 50050}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-obs}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{protocol: TCP, port: 7300}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

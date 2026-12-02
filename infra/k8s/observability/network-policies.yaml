@@ -23,6 +23,8 @@ spec:
       ports: [{protocol: TCP, port: 9001}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-node}}}]
       ports: [{protocol: TCP, port: 7300}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-conductor}}}]
+      ports: [{protocol: TCP, port: 7300}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: verifier-op-node}}}]
       ports: [{protocol: TCP, port: 7300}]
     - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: settled-l2}}, podSelector: {matchLabels: {app.kubernetes.io/name: op-batcher}}}]

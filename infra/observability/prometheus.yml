@@ -36,17 +36,32 @@ scrape_configs:
 
   - job_name: op-reth
     static_configs:
-      - targets: [op-reth.settled-l2.svc.cluster.local:9001]
+      - targets:
+          - op-reth-0.op-reth-peers.settled-l2.svc.cluster.local:9001
+          - op-reth-1.op-reth-peers.settled-l2.svc.cluster.local:9001
+          - op-reth-2.op-reth-peers.settled-l2.svc.cluster.local:9001
         labels: {chain: l2, role: execution, node: sequencer}
       - targets: [verifier-op-reth.settled-l2.svc.cluster.local:9001]
         labels: {chain: l2, role: execution, node: verifier}
 
   - job_name: op-node
     static_configs:
-      - targets: [op-node.settled-l2.svc.cluster.local:7300]
+      - targets:
+          - op-node-0.op-node-peers.settled-l2.svc.cluster.local:7300
+          - op-node-1.op-node-peers.settled-l2.svc.cluster.local:7300
+          - op-node-2.op-node-peers.settled-l2.svc.cluster.local:7300
         labels: {chain: l2, role: rollup, node: sequencer}
       - targets: [verifier-op-node.settled-l2.svc.cluster.local:7300]
         labels: {chain: l2, role: rollup, node: verifier}
+
+  # The sequencers' conductors: which one leads, and whether each is healthy.
+  - job_name: op-conductor
+    static_configs:
+      - targets:
+          - op-conductor-0-0.op-conductors.settled-l2.svc.cluster.local:7300
+          - op-conductor-1-0.op-conductors.settled-l2.svc.cluster.local:7300
+          - op-conductor-2-0.op-conductors.settled-l2.svc.cluster.local:7300
+        labels: {chain: l2, role: conductor, node: sequencer}
 
   - job_name: op-batcher
     static_configs:

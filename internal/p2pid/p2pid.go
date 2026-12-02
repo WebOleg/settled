@@ -32,6 +32,17 @@ func FromPrivateKeyHex(s string) (string, error) {
 	return FromCompressedPublicKey(crypto.CompressPubkey(&key.PublicKey))
 }
 
+// EnodeIDFromPrivateKeyHex returns the node ID an execution client announces for its
+// peer-to-peer key written as hex (op-reth's --p2p-secret-key): the 64-byte uncompressed
+// public key without its 0x04 prefix, as hex, the user part of an enode URL.
+func EnodeIDFromPrivateKeyHex(s string) (string, error) {
+	key, err := crypto.HexToECDSA(strings.TrimPrefix(strings.TrimSpace(s), "0x"))
+	if err != nil {
+		return "", fmt.Errorf("p2pid: parse private key: %w", err)
+	}
+	return fmt.Sprintf("%x", crypto.FromECDSAPub(&key.PublicKey)[1:]), nil
+}
+
 // FromCompressedPublicKey returns the peer ID for a compressed secp256k1 public key.
 func FromCompressedPublicKey(pub []byte) (string, error) {
 	if len(pub) != CompressedKeyLen || (pub[0] != 2 && pub[0] != 3) {

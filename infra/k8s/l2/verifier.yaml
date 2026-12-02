@@ -1,8 +1,8 @@
 # The verifier: a second op-reth and op-node that
 # build the chain by deriving it from the L1 and take new blocks from the sequencer over
-# peer-to-peer. op-node dials the sequencer as its one static peer (the ConfigMap
-# l2-peers, written by k8s-l2.sh from the sequencer's node key); op-reth forwards the
-# transactions sent to it to the sequencer and keeps proofs a week back. Its engine API
+# peer-to-peer. op-node dials the three sequencers as its static peers (the ConfigMap
+# l2-peers, written by k8s-l2.sh from their node keys); op-reth forwards the
+# transactions sent to it to the sequencers and keeps proofs a week back. Its engine API
 # secret and node key are its own (the Secret l2-verifier). JSON-RPC and op-node's API
 # are published to this machine through the node.
 apiVersion: apps/v1
@@ -64,8 +64,8 @@ spec:
             - --max-outbound-peers=0
             - --max-inbound-peers=0
             - --metrics=0.0.0.0:9001
-            # Transactions sent to this node are forwarded to the sequencer, the only
-            # node that builds blocks.
+            # Transactions sent to this node are forwarded to a sequencer, whose op-reth
+            # passes them on to the leader's, the only node that builds blocks.
             - --rollup.sequencer=http://op-reth:8545
             # Proofs of past blocks (eth_getProof) up to one week of 2 s blocks back, so
             # every proposal and every withdrawal can be checked against its block.
@@ -172,9 +172,9 @@ spec:
             - --metrics.port=7300
           env:
             - {name: HOME, value: /tmp}
-            # The sequencer's address with its peer ID. Not a secret.
+            # The sequencers' addresses with their peer IDs. Not a secret.
             - name: OP_NODE_P2P_STATIC
-              valueFrom: {configMapKeyRef: {name: l2-peers, key: sequencer-address}}
+              valueFrom: {configMapKeyRef: {name: l2-peers, key: sequencer-addresses}}
           ports:
             - {name: rpc, containerPort: 9545}
             - {name: p2p, containerPort: 9222}

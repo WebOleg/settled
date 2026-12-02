@@ -1,8 +1,9 @@
 # The devnet L2 on Kubernetes: its
 # contracts deployed to the cluster's L1 once by a Job (deploy.yaml) into a volume of
-# its own; the sequencer (op-reth and op-node), the verifier (a second pair that derives
-# the chain from the L1), the batcher and the proposer as StatefulSets of one replica;
-# network policies that open only what each needs. scripts/k8s/k8s-l2.sh makes the
+# its own; the sequencer, three pairs of op-reth and op-node with a conductor each, which
+# keep one leader by raft; the verifier (a pair that derives the chain from the L1), the
+# batcher and the proposer as StatefulSets of one replica; network policies that open
+# only what each needs. scripts/k8s/k8s-l2.sh makes the
 # ConfigMaps and Secrets they read, from .devnet and from the cluster's L1.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -12,6 +13,7 @@ labels:
 resources:
   - deploy.yaml
   - sequencer.yaml
+  - conductor.yaml
   - verifier.yaml
   - batcher.yaml
   - proposer.yaml

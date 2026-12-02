@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Starts the devnet L2 on the Kubernetes cluster (infra/k8s/l2), on the cluster's L1:
 # tops up the role accounts on that L1 (cmd/l2-fund), makes once the secrets that belong
-# to this L2 (an engine API secret per op-node and op-reth pair, a node key per op-node)
-# in .devnet/l2/sequencer and verifier, writes the intent (cmd/l2-intent) and the L1 chain
+# to this L2 (an engine API secret per op-node and op-reth pair, a node key per op-node,
+# and per sequencer op-reth) in .devnet/l2/sequencer and verifier, writes the intent (cmd/l2-intent) and the L1 chain
 # config op-node takes (scripts/devnet/l1-chain-config.sh, from the cluster's L1
 # genesis), loads them and the role keys as ConfigMaps and Secrets, each key in the
 # Secret of the one workload that uses it, applies the manifests with their images
@@ -10,7 +10,10 @@
 # that deploys the contracts, keeps what it printed (rollup.json, the L1 addresses, the
 # game factory, the L1's genesis hash) as the ConfigMap l2-deployment and in
 # .devnet/l2/deployer for the tools on this machine, with each node's peer ID, and waits
-# for every part to be ready. Run again, it changes nothing that is in place; a deployment
+# for every part to be ready. Then it forms the sequencers' conductor cluster
+# (scripts/lib/conductor.sh): the first sequencer sequences, the other two conductors
+# join as voters, and all three are resumed (docs/design/sequencer-ha.md). Run again,
+# it changes nothing that is in place; a deployment
 # made on an L1 that has since been made again is refused. With --reset, deletes the L2,
 # its volumes, ConfigMaps and Secrets, and what it wrote in .devnet/l2; the role keys
 # are kept.
@@ -21,6 +24,8 @@ cd "$(git rev-parse --show-toplevel)"
 . scripts/lib/k8s.sh
 # shellcheck source=scripts/lib/supply.sh
 . scripts/lib/supply.sh
+# shellcheck source=scripts/lib/conductor.sh
+. scripts/lib/conductor.sh
 k8s_tools
 ns=settled-l2
 state=".devnet/l2"
@@ -71,17 +76,41 @@ done
 scripts/devnet/l2-fund.sh -rpc "$L1_RPC" | sed 's/^/k8s-l2: /'
 
 # The secrets of this cluster's L2, made once: 32 random bytes as hex, mode 600. One
-# engine API secret per pair, so one node's credentials cannot drive the other engine;
-# fixed node keys give fixed peer IDs, so the verifier is given the sequencer's address
-# before either starts.
+# engine API secret per pair, so one node's credentials cannot drive another engine;
+# fixed node keys give fixed peer IDs and node IDs, so every node is given its peers'
+# addresses before any starts. The three sequencers are one trust domain, as they share
+# the sequencer key: their pairs' secrets are one Secret, each pod reading its own.
 mkdir -p "$state/sequencer" "$state/verifier" "$state/deployer"
 chmod 700 "$state" "$state/sequencer" "$state/verifier" "$state/deployer"
-for f in sequencer/jwt.hex verifier/jwt.hex sequencer/p2p.key verifier/p2p.key; do
-  [ -f "$state/$f" ] || { (umask 077 && openssl rand -hex 32 >"$state/$f"); echo "k8s-l2: created $f"; }
+files="verifier/jwt.hex verifier/p2p.key"
+for i in 0 1 2; do files="$files sequencer/jwt-$i.hex sequencer/p2p-$i.key sequencer/el-p2p-$i.key"; done
+# Written without a newline: op-reth reads its node key as exactly 64 hex characters and
+# rejects anything after them; a file from before is rewritten to the same key.
+for f in $files; do
+  [ -f "$state/$f" ] || { (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$state/$f"); echo "k8s-l2: created $f"; }
   want_mode "$state/$f" 600
+  if [ "$(wc -c <"$state/$f" | tr -d ' ')" != 64 ]; then
+    (umask 077 && tr -d '[:space:]' <"$state/$f" >"$state/$f.new") && mv "$state/$f.new" "$state/$f"
+    [ "$(wc -c <"$state/$f" | tr -d ' ')" = 64 ] || fail "$state/$f is not 32 bytes of hex"
+  fi
 done
-seq_peer="$(go run ./cmd/l2-peer-id "$state/sequencer/p2p.key")"
-ver_peer="$(go run ./cmd/l2-peer-id "$state/verifier/p2p.key")"
+go build -o "$state/l2-peer-id" ./cmd/l2-peer-id
+seq_peers=()
+peers_cm=()
+secret_files=()
+addresses=""
+for i in 0 1 2; do
+  seq_peers[i]="$("$state/l2-peer-id" "$state/sequencer/p2p-$i.key")"
+  enode="$("$state/l2-peer-id" -enode "$state/sequencer/el-p2p-$i.key")"
+  address="/dns4/op-node-$i.op-node-peers.$ns.svc.cluster.local/tcp/9222/p2p/${seq_peers[i]}"
+  addresses="${addresses:+$addresses,}$address"
+  peers_cm+=(--from-literal="sequencer-$i=$address"
+    --from-literal="sequencer-el-$i=enode://$enode@op-reth-$i.op-reth-peers.$ns.svc.cluster.local:30303")
+  secret_files+=(--from-file="jwt-$i.hex=$state/sequencer/jwt-$i.hex" --from-file="p2p-$i.key=$state/sequencer/p2p-$i.key"
+    --from-file="el-p2p-$i.key=$state/sequencer/el-p2p-$i.key")
+done
+ver_peer="$("$state/l2-peer-id" "$state/verifier/p2p.key")"
+rm -f "$state/l2-peer-id"
 
 version="$(docker run --rm --entrypoint op-deployer "$opd" --version | awk '{print $3}')"
 [ -n "$version" ] || fail "could not read op-deployer's version"
@@ -103,10 +132,10 @@ role_key() {
 }
 apply_made configmap l2-intent --from-file=intent.toml="$state/deployer/intent.toml"
 apply_made configmap l2-l1-chain-config --from-file=l1-chain-config.json="$state/sequencer/l1-chain-config.json"
-apply_made configmap l2-peers --from-literal=sequencer-peer="$seq_peer" --from-literal=verifier-peer="$ver_peer" \
-  --from-literal=sequencer-address="/dns4/op-node.$ns.svc.cluster.local/tcp/9222/p2p/$seq_peer"
+apply_made configmap l2-peers --from-literal=verifier-peer="$ver_peer" \
+  --from-literal=sequencer-addresses="$addresses" "${peers_cm[@]}"
 apply_made secret l2-deployer-key --from-file=deployer.key="$keys/deployer.key"
-apply_made secret l2-sequencer --from-file=jwt.hex="$state/sequencer/jwt.hex" --from-file=p2p.key="$state/sequencer/p2p.key"
+apply_made secret l2-sequencer "${secret_files[@]}"
 apply_made secret l2-verifier --from-file=jwt.hex="$state/verifier/jwt.hex" --from-file=p2p.key="$state/verifier/p2p.key"
 for role in sequencer batcher proposer; do role_key "$role"; done
 
@@ -149,14 +178,17 @@ dgf="$(jq -r '.DisputeGameFactoryProxy // empty' "$tmp/l1-addresses.json")"
 cp "$tmp/rollup.json" "$state/deployer/rollup.json"
 cp "$tmp/l1-addresses.json" "$state/deployer/l1-addresses.json"
 printf '%s\n' "$l1_hash" >"$state/deployer/l1-genesis-hash"
-printf '%s\n' "$seq_peer" >"$state/sequencer/peer-id"
+printf '%s\n' "${seq_peers[@]}" >"$state/sequencer/peer-ids"
 printf '%s\n' "$ver_peer" >"$state/verifier/peer-id"
 if [ -z "$recorded" ]; then
   apply_made configmap l2-deployment --from-file=rollup.json="$tmp/rollup.json" \
     --from-file=l1-addresses.json="$tmp/l1-addresses.json" --from-literal=game-factory="$dgf" \
     --from-literal=l1-genesis-hash="$l1_hash"
 fi
-k8s_rollout "$ns" 600s op-reth op-node op-batcher verifier-op-reth verifier-op-node op-proposer || fail "the L2 is not ready"
+k8s_rollout "$ns" 600s op-reth op-node op-conductor-0 op-conductor-1 op-conductor-2 || fail "the sequencers are not ready"
+# One sequencer sequencing before the batcher looks for it.
+conductor_form "$ns" || fail "the sequencers' conductor cluster did not form"
+k8s_rollout "$ns" 600s op-batcher verifier-op-reth verifier-op-node op-proposer || fail "the L2 is not ready"
 # genesis.json, 9.5 MB, for l2-verify on this machine: read from the deployment's volume
 # through op-reth, which mounts it read-only.
 kc -n "$ns" exec op-reth-0 -c op-reth -- cat /deployment/genesis.json >"$tmp/genesis.json" \

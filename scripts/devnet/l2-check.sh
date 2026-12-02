@@ -10,7 +10,7 @@
 set -euo pipefail
 
 # L2_EL, L2_NODE, L2_VER_EL, L2_VER_NODE and L1_EL point it at another devnet, such as
-# the one on Kubernetes, with L2_ROLLUP, L2_SEQ_PEER and L2_VER_PEER for that
+# the one on Kubernetes, with L2_ROLLUP, L2_SEQ_PEERS and L2_VER_PEER for that
 # deployment's rollup.json and the peer IDs its node keys give.
 EL="${L2_EL:-http://127.0.0.1:18545}"
 NODE="${L2_NODE:-http://127.0.0.1:19545}"
@@ -70,7 +70,13 @@ head_l1="$(printf '%s' "$s2" | jq -r '.head_l1.number')"
 [ "$o2" -ge "$o1" ] && [ "$head_l1" -gt 0 ] || fail "op-node does not follow the L1 (origin $o1 -> $o2, head_l1 $head_l1)"
 echo "l1               op-node sees L1 head $head_l1; L2 head's L1 origin $o2"
 
-el_hash="$(call "$EL" eth_getBlockByNumber "[\"0x$(printf '%x' "$u2")\", false]" | jq -r '.result.hash')"
+# The three sequencers answer behind one address: the op-reth that answers may have the
+# block a moment after the op-node that reported it.
+t=0
+until el_hash="$(call "$EL" eth_getBlockByNumber "[\"0x$(printf '%x' "$u2")\", false]" | jq -r '.result.hash // empty')" && [ -n "$el_hash" ]; do
+  [ "$t" -lt 10 ] || fail "op-reth has no block $u2 10 s after op-node reported it"
+  sleep 1; t=$((t + 1))
+done
 node_hash="$(printf '%s' "$s2" | jq -r '.unsafe_l2.hash')"
 [ "$el_hash" = "$node_hash" ] || fail "block $u2: op-reth $el_hash, op-node $node_hash"
 echo "agreement        block $u2 has the same hash in op-reth and op-node"
@@ -120,8 +126,8 @@ other_txs=$(($(printf '%s\n' "$types" | grep -c . || true) - blob_txs))
 echo "batches          $blob_txs blob transactions from the batcher to the inbox in L1 blocks $from-$l1_head, none as calldata"
 
 # Verifier. Peer IDs come from the node keys (k8s-l2.sh); each op-node must announce
-# the ID its key gives, and the verifier must be connected to the sequencer.
-seq_peer="${L2_SEQ_PEER:-$(cat "$root/.devnet/l2/sequencer/peer-id")}"
+# the ID its key gives, and the verifier must be connected to every sequencer.
+seq_peers="${L2_SEQ_PEERS:-$(tr '\n' ' ' <"$root/.devnet/l2/sequencer/peer-ids")}"
 ver_peer="${L2_VER_PEER:-$(cat "$root/.devnet/l2/verifier/peer-id")}"
 t=0
 until call "$VER_EL" eth_chainId '[]' >/dev/null 2>&1 && call "$VER_NODE" optimism_syncStatus '[]' >/dev/null 2>&1; do
@@ -131,15 +137,17 @@ done
 ver_chain="$(call "$VER_EL" eth_chainId '[]' | jq -r '.result')"
 [ "$ver_chain" = "$EXPECTED_CHAIN_ID" ] || fail "verifier chain id $ver_chain, expected $EXPECTED_CHAIN_ID"
 got="$(call "$NODE" opp2p_self '[]' | jq -r '.result.peerID')"
-[ "$got" = "$seq_peer" ] || fail "sequencer announces peer $got, its key gives $seq_peer"
+case " $seq_peers " in *" $got "*) ;; *) fail "a sequencer announces peer $got, none of the sequencers' keys gives it" ;; esac
 got="$(call "$VER_NODE" opp2p_self '[]' | jq -r '.result.peerID')"
 [ "$got" = "$ver_peer" ] || fail "verifier announces peer $got, its key gives $ver_peer"
-t=0
-until call "$VER_NODE" opp2p_peers '[true]' | jq -e --arg p "$seq_peer" '.result.peers | has($p)' >/dev/null 2>&1; do
-  [ "$t" -lt 60 ] || fail "verifier is not connected to the sequencer peer $seq_peer"
-  sleep 5; t=$((t + 5))
+for seq_peer in $seq_peers; do
+  t=0
+  until call "$VER_NODE" opp2p_peers '[true]' | jq -e --arg p "$seq_peer" '.result.peers | has($p)' >/dev/null 2>&1; do
+    [ "$t" -lt 60 ] || fail "verifier is not connected to the sequencer peer $seq_peer"
+    sleep 5; t=$((t + 5))
+  done
 done
-echo "verifier peers   connected to the sequencer; peer IDs match the node keys"
+echo "verifier peers   connected to the $(wc -w <<<"$seq_peers" | tr -d ' ') sequencers; peer IDs match the node keys"
 
 # Catching up: the verifier derives the batched blocks from the L1 and takes newer blocks
 # from gossip; blocks newer than its safe head attach once the batches between them land.

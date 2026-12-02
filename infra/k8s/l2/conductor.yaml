@@ -1,0 +1,232 @@
+# op-conductor, three of it, one per sequencer pair (sequencer.yaml): conductor i watches
+# op-node-i and op-reth-i, takes part in raft with the other two as server
+# op-conductor-i, and starts or stops sequencing on op-node-i so that only the raft
+# leader's sequences. The leader commits each new block to the raft log before op-node
+# gossips it, so a new leader starts from the last block the cluster agreed on: no
+# unsafe reorg on a failover (docs/design/sequencer-ha.md). One StatefulSet each: only
+# conductor 0 starts the cluster (raft.bootstrap), and the image has no shell to choose
+# that by pod. Each starts paused: k8s-l2.sh adds the members and resumes them, and one
+# that restarts waits, paused, until an operator resumes it after its pair has caught up
+# (docs/drills/sequencer-failover.md). The conductors' API has no authentication: the
+# network policies let no one reach it but its op-node; operators use kubectl exec.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-conductor-0
+spec:
+  serviceName: op-conductors
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "0"}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "0"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: op-conductor
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-conductor:v0.9.7@sha256:48acd28f5d5e399b7edaa2389f2bb76dd0ed52da2e3dc7527efc4bbdf35bef7f
+          command: [op-conductor]
+          args:
+            - --raft.server.id=op-conductor-0
+            - --raft.bootstrap=true
+            - --consensus.advertised=op-conductor-0-0.op-conductors.settled-l2.svc.cluster.local:50050
+            - --node.rpc=http://op-node-0.op-node-peers:9545
+            - --execution.rpc=http://op-reth-0.op-reth-peers:8545
+            - --consensus.addr=0.0.0.0
+            - --consensus.port=50050
+            - --raft.storage.dir=/data/raft
+            - --rollup.config=/config/rollup.json
+            - --healthcheck.interval=1
+            - --healthcheck.unsafe-interval=10
+            - --healthcheck.min-peer-count=1
+            - --paused
+            - --rpc.addr=0.0.0.0
+            - --rpc.port=8547
+            - --metrics.enabled
+            - --metrics.addr=0.0.0.0
+            - --metrics.port=7300
+          env: [{name: HOME, value: /tmp}]
+          ports:
+            - {name: rpc, containerPort: 8547}
+            - {name: raft, containerPort: 50050}
+            - {name: metrics, containerPort: 7300}
+          readinessProbe: {tcpSocket: {port: rpc}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: rpc}, periodSeconds: 20, failureThreshold: 6}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: l2-deployment, items: [{key: rollup.json, path: rollup.json}]}
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-conductor-1
+spec:
+  serviceName: op-conductors
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "1"}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "1"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: op-conductor
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-conductor:v0.9.7@sha256:48acd28f5d5e399b7edaa2389f2bb76dd0ed52da2e3dc7527efc4bbdf35bef7f
+          command: [op-conductor]
+          args:
+            - --raft.server.id=op-conductor-1
+            - --raft.bootstrap=false
+            - --consensus.advertised=op-conductor-1-0.op-conductors.settled-l2.svc.cluster.local:50050
+            - --node.rpc=http://op-node-1.op-node-peers:9545
+            - --execution.rpc=http://op-reth-1.op-reth-peers:8545
+            - --consensus.addr=0.0.0.0
+            - --consensus.port=50050
+            - --raft.storage.dir=/data/raft
+            - --rollup.config=/config/rollup.json
+            - --healthcheck.interval=1
+            - --healthcheck.unsafe-interval=10
+            - --healthcheck.min-peer-count=1
+            - --paused
+            - --rpc.addr=0.0.0.0
+            - --rpc.port=8547
+            - --metrics.enabled
+            - --metrics.addr=0.0.0.0
+            - --metrics.port=7300
+          env: [{name: HOME, value: /tmp}]
+          ports:
+            - {name: rpc, containerPort: 8547}
+            - {name: raft, containerPort: 50050}
+            - {name: metrics, containerPort: 7300}
+          readinessProbe: {tcpSocket: {port: rpc}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: rpc}, periodSeconds: 20, failureThreshold: 6}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: l2-deployment, items: [{key: rollup.json, path: rollup.json}]}
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: op-conductor-2
+spec:
+  serviceName: op-conductors
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "2"}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: op-conductor, settled/sequencer: "2"}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: op-conductor
+          image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-conductor:v0.9.7@sha256:48acd28f5d5e399b7edaa2389f2bb76dd0ed52da2e3dc7527efc4bbdf35bef7f
+          command: [op-conductor]
+          args:
+            - --raft.server.id=op-conductor-2
+            - --raft.bootstrap=false
+            - --consensus.advertised=op-conductor-2-0.op-conductors.settled-l2.svc.cluster.local:50050
+            - --node.rpc=http://op-node-2.op-node-peers:9545
+            - --execution.rpc=http://op-reth-2.op-reth-peers:8545
+            - --consensus.addr=0.0.0.0
+            - --consensus.port=50050
+            - --raft.storage.dir=/data/raft
+            - --rollup.config=/config/rollup.json
+            - --healthcheck.interval=1
+            - --healthcheck.unsafe-interval=10
+            - --healthcheck.min-peer-count=1
+            - --paused
+            - --rpc.addr=0.0.0.0
+            - --rpc.port=8547
+            - --metrics.enabled
+            - --metrics.addr=0.0.0.0
+            - --metrics.port=7300
+          env: [{name: HOME, value: /tmp}]
+          ports:
+            - {name: rpc, containerPort: 8547}
+            - {name: raft, containerPort: 50050}
+            - {name: metrics, containerPort: 7300}
+          readinessProbe: {tcpSocket: {port: rpc}, periodSeconds: 5}
+          livenessProbe: {tcpSocket: {port: rpc}, periodSeconds: 20, failureThreshold: 6}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: l2-deployment, items: [{key: rollup.json, path: rollup.json}]}
+        - {name: tmp, emptyDir: {}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+# Each conductor by name (op-conductor-0-0.op-conductors, ...), ready or not: raft, its
+# op-node, and Prometheus.
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-conductors
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: op-conductor}
+  ports:
+    - {name: rpc, port: 8547}
+    - {name: raft, port: 50050}
+    - {name: metrics, port: 7300}

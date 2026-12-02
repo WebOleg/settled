@@ -27,8 +27,9 @@ spec:
           command: [op-batcher]
           args:
             - --l1-eth-rpc=http://geth.settled-l1.svc.cluster.local:8545
-            - --l2-eth-rpc=http://op-reth:8545
-            - --rollup-rpc=http://op-node:9545
+            # All three sequencers, in pairs: the batcher reads from whichever is active.
+            - --l2-eth-rpc=http://op-reth-0.op-reth-peers:8545,http://op-reth-1.op-reth-peers:8545,http://op-reth-2.op-reth-peers:8545
+            - --rollup-rpc=http://op-node-0.op-node-peers:9545,http://op-node-1.op-node-peers:9545,http://op-node-2.op-node-peers:9545
             - --data-availability-type=blobs
             - --batch-type=1
             - --compression-algo=brotli-10

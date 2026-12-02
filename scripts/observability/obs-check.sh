@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Shows that Prometheus scrapes every client of the devnet, the vault exporter, the
-# deposit indexer, the withdrawal payer and signer, and kms-dev: each of the fourteen
-# targets is up, and each job reports series. Then Grafana: it is healthy, the admin
-# password from obs-init.sh works, an anonymous visitor can read the dashboard but not
-# change it, and every query of every panel returns data and shows only live series.
-# Then the alerts: every rule is loaded, matches its tile and has a runbook,
-# Alertmanager receives them, and none fires on a healthy devnet. Waits up to 60 s for
-# the first scrape.
+# deposit indexer, the withdrawal payer and signer, and kms-dev: each of the 21 targets
+# (every op-reth, op-node and op-conductor one of its own) is up, and each job reports
+# series. Then Grafana: it is healthy, the admin password from obs-init.sh works, an
+# anonymous visitor can read the dashboard but not change it, and every query of every
+# panel returns data and shows only live series. Then the alerts: every rule is loaded,
+# matches its tile and has a runbook, Alertmanager receives them, and none fires on a
+# healthy devnet. Waits up to 60 s for the first scrape.
 set -euo pipefail
 
 PROM="http://127.0.0.1:9090"
 GRAFANA="http://127.0.0.1:3000"
 ALERTMANAGER="http://127.0.0.1:9093"
-EXPECTED_TARGETS=14
-EXPECTED_JOBS=12
+EXPECTED_TARGETS=21
+EXPECTED_JOBS=13
 root="$(git rev-parse --show-toplevel)"
 DASHBOARD="$root/infra/observability/grafana/dashboards/chain.json"
 RULES="$root/infra/observability/alerts.yml"

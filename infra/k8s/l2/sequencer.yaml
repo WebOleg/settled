@@ -1,18 +1,26 @@
-# The sequencer: op-reth, the execution client, and
-# op-node, the rollup node that builds the blocks and signs each with the sequencer key
-# before it is gossiped. op-reth starts from the deployment's genesis.json (the volume
+# The sequencer, three of it: three pairs of op-reth, the execution client, and op-node,
+# the rollup node that builds the blocks and signs each with the sequencer key before it
+# is gossiped. Pair i is op-reth-i and op-node-i: op-node-i drives op-reth-i's engine with
+# the i-th engine secret and gossips with the i-th node key. Three conductors
+# (conductor.yaml) keep one leader by raft; conductor i starts or stops sequencing on
+# op-node-i, so only the leader's op-node sequences and the others follow its blocks over
+# peer-to-peer, ready to take over without a reorg (docs/design/sequencer-ha.md). The
+# three op-reths gossip transactions with each other only, so one sent to any reaches
+# the leader. op-reth starts from the deployment's genesis.json (the volume
 # l2-deployment, read-only); op-node reads rollup.json and the L1's chain config (the
-# ConfigMaps l2-deployment and l2-l1-chain-config), its engine API secret and node key
-# (the Secret l2-sequencer), and the sequencer key (the Secret l2-sequencer-key). Each
-# keeps its data in its own volume. JSON-RPC and op-node's API are published to this
-# machine through the node (op-reth-host, op-node-host).
+# ConfigMaps l2-deployment and l2-l1-chain-config). The pairs' secrets are in the Secret
+# l2-sequencer, the sequencer key in l2-sequencer-key, the peers' addresses in the
+# ConfigMap l2-peers. Each keeps its data in its own volume. JSON-RPC and op-node's API
+# are published to this machine through the node (op-reth-host, op-node-host), reaching
+# any of the three.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: op-reth
 spec:
-  serviceName: op-reth
-  replicas: 1
+  serviceName: op-reth-peers
+  replicas: 3
+  podManagementPolicy: Parallel
   selector: {matchLabels: {app.kubernetes.io/name: op-reth}}
   template:
     metadata:
@@ -42,31 +50,44 @@ spec:
       containers:
         - name: op-reth
           image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-reth:v2.10.0@sha256:885007dce21382f44269734c7b02f065c8cbc12c7b18c3aeb35e1e93cc045997
+          command: [sh, -ec]
+          # Pair i's engine secret and node key; the other two sequencers' op-reths as its
+          # only peers, for transactions: a fixed node key, no discovery, trusted peers
+          # alone. miner: the batcher calls miner_setMaxDASize to throttle block data when
+          # posting falls behind.
           args:
-            - node
-            - --chain=/deployment/genesis.json
-            - --datadir=/data
-            - --http
-            - --http.addr=0.0.0.0
-            - --http.port=8545
-            # miner: the batcher calls miner_setMaxDASize to throttle block data when
-            # posting falls behind.
-            - --http.api=eth,net,web3,txpool,debug,miner
-            - --ws
-            - --ws.addr=0.0.0.0
-            - --ws.port=8546
-            - --ws.api=eth,net,web3
-            - --authrpc.addr=0.0.0.0
-            - --authrpc.port=8551
-            - --authrpc.jwtsecret=/secrets/jwt.hex
-            - --max-outbound-peers=0
-            - --max-inbound-peers=0
-            - --metrics=0.0.0.0:9001
+            - |
+              i="${HOSTNAME##*-}"
+              peers=""
+              for j in 0 1 2; do
+                [ "$j" = "$i" ] || peers="${peers:+$peers,}$(cat "/peers/sequencer-el-$j")"
+              done
+              exec op-reth node \
+                --chain=/deployment/genesis.json \
+                --datadir=/data \
+                --http \
+                --http.addr=0.0.0.0 \
+                --http.port=8545 \
+                --http.api=eth,net,web3,txpool,debug,miner \
+                --ws \
+                --ws.addr=0.0.0.0 \
+                --ws.port=8546 \
+                --ws.api=eth,net,web3 \
+                --authrpc.addr=0.0.0.0 \
+                --authrpc.port=8551 \
+                --authrpc.jwtsecret="/secrets/jwt-$i.hex" \
+                --port=30303 \
+                --disable-discovery \
+                --p2p-secret-key="/secrets/el-p2p-$i.key" \
+                --trusted-only \
+                --trusted-peers="$peers" \
+                --metrics=0.0.0.0:9001
           env: [{name: HOME, value: /tmp}]
           ports:
             - {name: http, containerPort: 8545}
             - {name: ws, containerPort: 8546}
             - {name: engine, containerPort: 8551}
+            - {name: p2p, containerPort: 30303}
             - {name: metrics, containerPort: 9001}
           readinessProbe: {tcpSocket: {port: http}, periodSeconds: 5}
           livenessProbe: {tcpSocket: {port: http}, periodSeconds: 20, failureThreshold: 6}
@@ -79,10 +100,12 @@ spec:
             - {name: data, mountPath: /data}
             - {name: deployment, mountPath: /deployment, readOnly: true}
             - {name: jwt, mountPath: /secrets, readOnly: true}
+            - {name: peers, mountPath: /peers, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - {name: deployment, persistentVolumeClaim: {claimName: l2-deployment, readOnly: true}}
-        - {name: jwt, secret: {secretName: l2-sequencer, defaultMode: 0440, items: [{key: jwt.hex, path: jwt.hex}]}}
+        - {name: jwt, secret: {secretName: l2-sequencer, defaultMode: 0440}}
+        - {name: peers, configMap: {name: l2-peers}}
         - {name: tmp, emptyDir: {}}
   volumeClaimTemplates:
     - metadata: {name: data}
@@ -90,6 +113,23 @@ spec:
         accessModes: [ReadWriteOnce]
         resources: {requests: {storage: 20Gi}}
 ---
+# Each op-reth by name (op-reth-0.op-reth-peers, ...), ready or not: for its op-node, its
+# conductor, the batcher and the other op-reths.
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-reth-peers
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: op-reth}
+  ports:
+    - {name: http, port: 8545}
+    - {name: engine, port: 8551}
+    - {name: p2p, port: 30303}
+    - {name: metrics, port: 9001}
+---
+# Any of the three: a transaction sent to one reaches the leader by peer-to-peer.
 apiVersion: v1
 kind: Service
 metadata:
@@ -119,8 +159,9 @@ kind: StatefulSet
 metadata:
   name: op-node
 spec:
-  serviceName: op-node
-  replicas: 1
+  serviceName: op-node-peers
+  replicas: 3
+  podManagementPolicy: Parallel
   selector: {matchLabels: {app.kubernetes.io/name: op-node}}
   template:
     metadata:
@@ -138,17 +179,25 @@ spec:
         - name: op-node
           image: us-docker.pkg.dev/oplabs-tools-artifacts/images/op-node:v1.21.0@sha256:edd773e1351823b8ec950b59c5382b11d4032d3f8503dfc11caa5f23924e3b84
           command: [op-node]
+          # $(I) is this pod's ordinal: pair i's engine and node key, and conductor i.
+          # Every op-node starts with sequencing stopped: its conductor starts it on the
+          # leader. The static peers are the three sequencers (a dial to itself is refused
+          # at once) and come from the ConfigMap l2-peers; the image has no shell to leave
+          # this one out.
           args:
             - --l1=http://geth.settled-l1.svc.cluster.local:8545
             - --l1.beacon=http://beacon.settled-l1.svc.cluster.local:4000
-            - --l2=http://op-reth:8551
-            - --l2.jwt-secret=/secrets/jwt.hex
+            - --l2=http://op-reth-$(I).op-reth-peers:8551
+            - --l2.jwt-secret=/secrets/jwt-$(I).hex
             - --rollup.config=/config/rollup.json
             - --rollup.l1-chain-config=/config/l1-chain-config.json
             - --sequencer.enabled
+            - --sequencer.stopped
+            - --conductor.enabled
+            - --conductor.rpc=http://op-conductor-$(I)-0.op-conductors:8547
             - --safedb.path=/data/safedb
-            # Peer-to-peer with the verifier only: a fixed node key, no discovery; the
-            # verifier dials this node as a static peer.
+            # Peer-to-peer with the verifier and the other sequencers only: a fixed node
+            # key, no discovery.
             - --p2p.listen.ip=0.0.0.0
             - --p2p.listen.tcp=9222
             - --p2p.no-discovery
@@ -156,15 +205,24 @@ spec:
             # host names at start, discovery off or not, and does not start when one does
             # not resolve. An empty list is a list.
             - --p2p.bootnodes=
-            - --p2p.priv.path=/secrets/p2p.key
+            - --p2p.static=$(PEERS)
+            - --p2p.priv.path=/secrets/p2p-$(I).key
             - --p2p.peerstore.path=/data/peerstore
             - --p2p.discovery.path=/data/discovery
             - --rpc.addr=0.0.0.0
             - --rpc.port=9545
+            # The admin API is for its conductor, which starts and stops sequencing, and
+            # the batcher, which asks which sequencer is active; the network policies let
+            # nothing else in but this machine.
+            - --rpc.enable-admin
             - --metrics.enabled
             - --metrics.port=7300
           env:
             - {name: HOME, value: /tmp}
+            - name: I
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['apps.kubernetes.io/pod-index']"}}
+            - name: PEERS
+              valueFrom: {configMapKeyRef: {name: l2-peers, key: sequencer-addresses}}
             # The sequencer key signs every new block before it is gossiped; the verifier
             # accepts only blocks signed by the unsafeBlockSigner set in SystemConfig.
             - name: OP_NODE_P2P_SEQUENCER_KEY
@@ -198,6 +256,21 @@ spec:
       spec:
         accessModes: [ReadWriteOnce]
         resources: {requests: {storage: 1Gi}}
+---
+# Each op-node by name (op-node-0.op-node-peers, ...), ready or not: for its conductor,
+# the batcher and peer-to-peer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: op-node-peers
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {app.kubernetes.io/name: op-node}
+  ports:
+    - {name: rpc, port: 9545}
+    - {name: p2p, port: 9222}
+    - {name: metrics, port: 7300}
 ---
 apiVersion: v1
 kind: Service

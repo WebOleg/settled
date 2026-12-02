@@ -72,7 +72,7 @@ echo "== e2e: the vault's deployment block $want is final after $n s"
 # The indexer takes the newly final blocks on its next step.
 sleep 60
 
-for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild; do step "$target"; done
+for target in bridge-check deposit-check withdrawal-check alert-drill bridge-drill drill-forced-tx drill-bad-proposal l2-fork-check drill-verifier-rebuild drill-sequencer-failover; do step "$target"; done
 if [ "$part" = all ]; then
   for target in kona-prestate drill-kona-game drill-kona-step; do step "$target"; done
 fi

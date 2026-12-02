@@ -25,7 +25,7 @@ num() { if [ -n "$1" ] && [ "$1" != "null" ]; then printf '%d' "$1"; else echo "
 echo "Services"
 pods="$(kc get pods -A -o json 2>/dev/null || echo '{"items":[]}')"
 for pair in "l1:geth" "l1:beacon" "l1:validator" "l2:op-reth" "l2:op-node" "l2:op-batcher" \
-  "l2:verifier-op-reth" "l2:verifier-op-node" "l2:op-proposer" "bridge:postgres" "bridge:deposit-indexer" "bridge:kms-dev" \
+  "l2:op-conductor" "l2:verifier-op-reth" "l2:verifier-op-node" "l2:op-proposer" "bridge:postgres" "bridge:deposit-indexer" "bridge:kms-dev" \
   "bridge:withdrawal-signer" "bridge:withdrawal-payer" "obs:prometheus" "obs:alertmanager" "obs:grafana" "obs:vault-exporter"; do
   layer="${pair%%:*}"; svc="${pair#*:}"
   state="$(jq -r --arg ns "settled-$layer" --arg n "$svc" '[.items[] | select(.metadata.namespace == $ns and .metadata.labels["app.kubernetes.io/name"] == $n)

@@ -24,7 +24,7 @@ During, one node at a time, each checked before the next:
 | Step | Shown by |
 |---|---|
 | The verifier's op-reth, then its op-node | Each reports the release its image is tagged with, waited for up to 600 s; the verifier is back within 5 blocks of the sequencer, its safe head past where it was, and a block both hold has the same hash |
-| The sequencer's op-reth, then its op-node | Each reports the release its image is tagged with; how long the sequencer made no block; the verifier in step with it again, hash for hash |
+| The three sequencers, pair 2, then 1, then 0 ([sequencer-ha.md](../design/sequencer-ha.md)) | The new spec applied behind a partition that holds every pod back, then lowered one pair at a time. A pair whose conductor leads hands the lead to another first, and its conductor is paused. The pair reports the release; its op-node catches up within 2 blocks of the one that sequences, with the verifier's hash at a recent block; its conductor is resumed. The sequencing op-node's blocks during the step show the chain never stopped; the verifier in step again |
 
 After:
 
@@ -35,7 +35,7 @@ After:
 
 ## The upgrade
 
-From `make l2-upgrade` in CI, [e2e run 46515134994](https://github.com/WebOleg/settled/actions/runs/46515134994)
+Before the sequencer had three pairs (see above), from `make l2-upgrade` in CI, [e2e run 46515134994](https://github.com/WebOleg/settled/actions/runs/46515134994)
 on 2026-11-30, 98 s in all.
 
 | Before | After |

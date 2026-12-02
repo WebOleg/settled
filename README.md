@@ -37,12 +37,14 @@ the ledger equals what the vault on chain accounts for, to the wei.
 All of it runs on a local Kubernetes cluster closed by default, which pulls every image
 from its own registry and admits only images signed by the devnet's key, and CI builds
 it from nothing and runs it end to end on every push to `main`.
-Seven incident drills break it on purpose in that run: an L2 transaction forced in
-through the L1 past the sequencer, a wrong proposal blacklisted by the guardian in time,
-the verifier rebuilt from the L1 alone, a stopped batcher, a stopped ledger, a wrong root
-posted by anyone in the permissionless dispute game, and a true root disputed by anyone
-down to the VM's step on the L1, each with its runbook or write-up
-([docs/drills](docs/drills/README.md)). The L2 starts
+The sequencer is three, kept to one leader by op-conductor's raft, so the chain goes on
+when one is lost ([docs/design/sequencer-ha.md](docs/design/sequencer-ha.md)). Eight
+incident drills break it on purpose in that run: an L2 transaction forced in through the
+L1 past the sequencer, a wrong proposal blacklisted by the guardian in time, the verifier
+rebuilt from the L1 alone, the leading sequencer's machine lost, a stopped batcher, a
+stopped ledger, a wrong root posted by anyone in the permissionless dispute game, and a
+true root disputed by anyone down to the VM's step on the L1, each with its runbook or
+write-up ([docs/drills](docs/drills/README.md)). The L2 starts
 on the node release before the current one and is upgraded to it while it runs, one
 node at a time, and the Karst hard fork is scheduled after genesis and activates on the
 running chain, each by a written checklist ([docs/upgrades](docs/upgrades/README.md)).
