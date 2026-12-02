@@ -403,14 +403,11 @@ func (e *env) attack(ctx context.Context, l2URL, gameFile string) error {
 	if err != nil {
 		return fmt.Errorf("create the game: %w", err)
 	}
-	g, err := disputegame.Read(ctx, e.l1, e.factory, before)
+	g, err := disputegame.Find(ctx, e.l1, e.factory, before, GameType, claim, attacker)
 	if err != nil {
 		return err
 	}
-	if g.Type != GameType || g.RootClaim != claim || g.Creator != attacker {
-		return fmt.Errorf("game %d is type %d claiming %s by %s, not the attacker's", before, g.Type, g.RootClaim, g.Creator)
-	}
-	rec := Record{Index: before, Proxy: g.Proxy, Attacker: attacker, Claim: claim, Truth: truth, L2Block: uint64(safe.Number)}
+	rec := Record{Index: g.Index, Proxy: g.Proxy, Attacker: attacker, Claim: claim, Truth: truth, L2Block: uint64(safe.Number)}
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
@@ -422,7 +419,7 @@ func (e *env) attack(ctx context.Context, l2URL, gameFile string) error {
 		return err
 	}
 	fmt.Printf("attacker         %s, no role in the deployment, bond %s ETH\n", attacker, funding.FormatEther(bond))
-	fmt.Printf("game             %d at %s, type %d, L1 block %s\n", before, g.Proxy, GameType, receipt.BlockNumber)
+	fmt.Printf("game             %d at %s, type %d, L1 block %s\n", g.Index, g.Proxy, GameType, receipt.BlockNumber)
 	fmt.Printf("claims           L2 block %d (time %d): root %s\n", uint64(safe.Number), ts, claim)
 	fmt.Printf("the chain's      root %s\n", truth)
 	fmt.Println("l2-kona-game: ok, a wrong game of type 9 is on the L1")
@@ -607,12 +604,9 @@ func (e *env) dispute(ctx context.Context, l2URL string) error {
 	if _, err := txsend.Send(ctx, e.l1, defenderKey, e.factory, chaincall.UintOf(bw), data); err != nil {
 		return fmt.Errorf("create the game: %w", err)
 	}
-	g, err := disputegame.Read(ctx, e.l1, e.factory, index)
+	g, err := disputegame.Find(ctx, e.l1, e.factory, index, GameType, truth, defender)
 	if err != nil {
 		return err
-	}
-	if g.Type != GameType || g.RootClaim != truth || g.Creator != defender {
-		return fmt.Errorf("game %d is not the defender's true root", index)
 	}
 	game := g.Proxy
 	maxW, err := chaincall.Word(ctx, e.l1, game, "maxGameDepth()")
@@ -624,7 +618,7 @@ func (e *env) dispute(ctx context.Context, l2URL string) error {
 		return err
 	}
 	maxDepth, split := int(chaincall.UintOf(maxW).Int64()), int(chaincall.UintOf(splitW).Int64())
-	fmt.Printf("game             %d at %s: the true root %s of L2 block %d, by %s (no role)\n", index, game, truth, uint64(safe.Number), defender)
+	fmt.Printf("game             %d at %s: the true root %s of L2 block %d, by %s (no role)\n", g.Index, game, truth, uint64(safe.Number), defender)
 	fmt.Printf("depths           super roots down to %d, the execution trace from %d to %d\n", split, split+1, maxDepth)
 
 	parsed, err := abi.JSON(strings.NewReader(gameABI))

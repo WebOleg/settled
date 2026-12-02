@@ -68,6 +68,26 @@ func Count(ctx context.Context, c chaincall.Caller, factory common.Address) (uin
 	return chaincall.UintOf(w).Uint64(), nil
 }
 
+// Find returns the game of the given type, root claim and creator at index from or
+// after it: a game created after Count was read is not always at that index, since
+// anyone, the proposer included, may create one in between.
+func Find(ctx context.Context, c chaincall.Caller, factory common.Address, from, typ uint64, root common.Hash, creator common.Address) (Game, error) {
+	n, err := Count(ctx, c, factory)
+	if err != nil {
+		return Game{}, err
+	}
+	for i := from; i < n; i++ {
+		g, err := Read(ctx, c, factory, i)
+		if err != nil {
+			return g, err
+		}
+		if g.Type == typ && g.RootClaim == root && g.Creator == creator {
+			return g, nil
+		}
+	}
+	return Game{}, fmt.Errorf("disputegame: no game of type %d by %s claiming %s at index %d or after (%d games)", typ, creator, root, from, n)
+}
+
 // Read returns game index of the factory.
 func Read(ctx context.Context, c chaincall.Caller, factory common.Address, index uint64) (Game, error) {
 	g := Game{Index: index}
