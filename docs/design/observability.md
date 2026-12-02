@@ -155,6 +155,7 @@ means and what to do is in [docs/runbooks.md](../runbooks.md).
 | SignerRefused | Signer refuses nothing | At once: the signer refused a transaction in the last 10 minutes |
 | KMSDenied | KMS denies nothing | At once: the KMS denied a call in the last 10 minutes: a caller not who it says, or asking what its policy does not allow |
 | SuspenseUnresolved | Suspense explained | At once: a payment has waited in suspense a day or more; a ticket, not a page |
+| ActiveSequencersNotOne | none | Not exactly one of the three `op-node`s sequences |
 | TargetDown | none | A client does not answer the scrape |
 
 | Choice | Reason |

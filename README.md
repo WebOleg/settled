@@ -53,7 +53,8 @@ and L2: op-challenger counters the wrong root until it loses, and defends the tr
 down to `step()`, where the MIPS VM on the L1 executes kona-client's instruction
 ([docs/faultproofs](docs/faultproofs/README.md)). Notes on op-reth,
 kona and proving with a zkVM, read from their code, link to the upstream files they
-describe ([docs/notes](docs/notes/README.md)).
+describe; one more says what the devnet does not run: a cloud from code, a second
+chain, a faster end-to-end run ([docs/notes](docs/notes/README.md)).
 This file describes only what exists and grows with the code.
 
 The rules the code follows are in [ENGINEERING.md](ENGINEERING.md). The plan is in

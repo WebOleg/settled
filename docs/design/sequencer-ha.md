@@ -37,3 +37,12 @@ last blocks of the old leader on the new one and on the verifier
 2, then 1, then 0. A pair whose conductor leads hands the lead over first
 (`conductor_transferLeader`); its conductor is paused while it restarts and resumed once
 its `op-node` has caught up. Blocks never stop ([node-release.md](../upgrades/node-release.md)).
+
+## Watching it
+
+ActiveSequencersNotOne pages when, for a minute, not exactly one of the three `op-node`s
+sequences ([runbooks.md](../runbooks.md#activesequencersnotone)). op-conductor exports
+no gauge of who leads, so the rule reads each `op-node`'s `sequencer_active`. A hand-over
+leaves none for a few seconds, under the minute it is held for. An `op-node` that is
+active but makes no block still counts as sequencing; L2BlocksStalled is the alert for
+that, as it is with one sequencer.

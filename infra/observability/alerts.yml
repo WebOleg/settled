@@ -1,4 +1,4 @@
-# Alert rules. Each rule but the last is an overview tile of the chain dashboard: the
+# Alert rules. Each rule but the last two is an overview tile of the chain dashboard: the
 # same query, the same red line, held for a minute so a single slow scrape does not page
 # (the vault's and the ledger's, which read exact state, fire at once; see there).
 # make obs-check fails if a rule and its tile differ. A client that stops takes its own
@@ -209,6 +209,18 @@ groups:
         annotations:
           summary: A payment that left the vault without the ledger has waited in suspense a day or more without an approved explanation.
           runbook: docs/runbooks.md#suspenseunresolved
+
+      # op-conductor exports no gauge of who leads; each op-node says whether it
+      # sequences. Exactly one must: none stops the chain, two fork it. A hand-over
+      # leaves none for a few seconds, which the minute's hold absorbs.
+      - alert: ActiveSequencersNotOne
+        expr: sum(op_node_default_sequencer_active{chain="l2",node="sequencer"}) != 1
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Not exactly one of the three sequencers makes blocks.
+          runbook: docs/runbooks.md#activesequencersnotone
 
       - alert: TargetDown
         expr: up == 0

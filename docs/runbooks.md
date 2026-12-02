@@ -379,6 +379,31 @@ Do:
 - A payment nobody can explain is a security incident: the vault's operator key may be
   out of the exchange's control. Pause the vault (VaultPaused) before anything else.
 
+## ActiveSequencersNotOne
+
+For a minute, not exactly one of the three `op-node`s has sequenced
+(`op_node_default_sequencer_active` summed over them). None: no block is made and the
+chain stops. Two: two chains of blocks, one of which the network will drop.
+
+Look at:
+- Each conductor: `conductor_leader` and `conductor_clusterMembership`, through
+  `kubectl port-forward` to `op-conductor-<i>-0` port 8547.
+- Each `op-node`: `admin_sequencerActive` on port 9545.
+- `make status`: which pairs run. Raft needs two of the three conductors to elect.
+- After blocks stopped for longer than the conductors' unsafe interval (10 s), every
+  conductor logs `unsafe head is falling behind the unsafe interval` and reports its
+  sequencer unhealthy. The leader starts its `op-node` all the same and waits for it to
+  catch up to the clock (`waiting for sequencing to become healthy by itself`); then all
+  turn healthy. On the devnet, a stop of some minutes ended this way once the conductors
+  were resumed, with no further step.
+
+Do:
+- None sequences, two or more conductors down: `make l2-up` starts them with their data
+  and forms the cluster again ([sequencer-ha.md](design/sequencer-ha.md)).
+- None sequences, all conductors up but one paused: `conductor_resume` on it.
+- Two sequence: stop the one whose conductor does not lead (`admin_stopSequencer`),
+  then find why its conductor let it run: its log, the cluster membership it sees.
+
 ## TargetDown
 
 A client of the devnet has not answered Prometheus for a minute. Its own metrics are

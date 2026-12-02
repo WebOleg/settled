@@ -8,7 +8,8 @@ global:
   scrape_timeout: 4s
   evaluation_interval: 5s
 
-# Alert rules, one per overview tile of the dashboard, and Alertmanager to receive them.
+# Alert rules (one per overview tile of the dashboard, and two of their own), and
+# Alertmanager to receive them.
 rule_files:
   - alerts.yml
 
@@ -54,7 +55,7 @@ scrape_configs:
       - targets: [verifier-op-node.settled-l2.svc.cluster.local:7300]
         labels: {chain: l2, role: rollup, node: verifier}
 
-  # The sequencers' conductors: which one leads, and whether each is healthy.
+  # The sequencers' conductors: whether each is up, and how often the lead moved.
   - job_name: op-conductor
     static_configs:
       - targets:
