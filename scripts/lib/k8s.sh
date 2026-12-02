@@ -123,8 +123,9 @@ k8s_rollout() {
     want="$(kc -n "$ns" get statefulset "$s" -o jsonpath='{.status.updateRevision}')" || return 1
     have="$(kc -n "$ns" get pod "$s-0" -o jsonpath='{.metadata.labels.controller-revision-hash}' 2>/dev/null || true)"
     ready="$(kc -n "$ns" get pod "$s-0" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null || true)"
+    # The controller may have removed the pod itself in the meantime: that is no error.
     if [ -n "$have" ] && [ "$have" != "$want" ] && [ "$ready" != True ]; then
-      kc -n "$ns" delete pod "$s-0" --wait=false >/dev/null || return 1
+      kc -n "$ns" delete pod "$s-0" --wait=false --ignore-not-found >/dev/null || return 1
     fi
     if ! kc -n "$ns" rollout status "statefulset/$s" --timeout="$timeout" >/dev/null; then
       kc -n "$ns" logs "$s-0" --all-containers --tail=20 >&2 || true

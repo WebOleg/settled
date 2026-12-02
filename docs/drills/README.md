@@ -19,7 +19,7 @@ post-mortem of a run: its timeline, its impact, what it found and what follows.
 
 ## What the first runs found
 
-The drills' first runs, on a long-lived devnet and in CI, found three faults before
+The drills' first runs, on a long-lived devnet and in CI, found four faults before
 they could hide one, each fixed in its own commit:
 
 | Found | Fixed |
@@ -27,6 +27,7 @@ they could hide one, each fixed in its own commit:
 | A deposit raises its sender's L2 nonce; the forced transaction's check expected it not to move | The check asserts the nonce rises by one, in the deposit's block |
 | The verifier rebuild's catch-up check passed on a head not read yet | Both heads read and checked as numbers before they are compared |
 | In CI neither op-node started: given no bootnode, op-node resolves OP Mainnet's at start, discovery off or not, and one host name did not resolve | Both op-nodes get an empty bootnode list ([devnet.md](../design/devnet.md)) |
+| In CI the verifier rebuild stopped as peer-to-peer came back: the rollout deleted the verifier's restarting pod after the controller had already removed it, and took the NotFound for a failure | A pod already gone is no error (`--ignore-not-found`) |
 
 The same runs found admission starting the image policies before all of
 policy-controller's webhooks could be reached; it now waits for all four.
