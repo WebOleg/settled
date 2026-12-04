@@ -47,12 +47,18 @@
       "why": "policy-controller v0.15.1 is the project's newest release, so no image of it carries the fixed CA bundle. The CVE is the distrust of eMudhra roots whose intermediates were compromised; this webhook verifies with the devnet's key only, TUF off, reads the internal registry over plain HTTP and the API server through the cluster's own CA, so it trusts no public CA. Reviewed again at policy-controller's next release."
     }
   ],
-  "ethereum/client-go:v1.17.10": [
+  "ethereum/client-go:v1.17.11": [
     {
       "id": "CVE-2026-135388",
       "package": "github.com/pion/dtls/v3",
-      "until": "2027-01-31",
-      "why": "In geth of ethereum/client-go:v1.17.10, geth's newest release, which links github.com/pion/dtls/v3 v3.1.5. The flaw is in the DTLS handshake's signature check (ServerKeyExchange, CertificateVerify); the function table (.gopclntab) of that geth holds none of pion/dtls's handshake or signature code among the 1 functions of it linked, and geth's peer-to-peer runs over RLPx, not DTLS. The image runs the devnet's local L1 only, inside the cluster. Reviewed again at geth's next release."
+      "until": "2027-02-02",
+      "why": "The flaw is in the DTLS handshake's signature check (ServerKeyExchange, CertificateVerify). In geth of ethereum/client-go:v1.17.11, geth's newest release, which links github.com/pion/dtls/v3 v3.1.5. The function table (.gopclntab) of that geth holds none of pion/dtls's handshake, signature, flight, session or server code among the 1 functions of it linked, and geth's peer-to-peer runs over RLPx, not DTLS. The image runs the devnet's local L1 only, inside the cluster. Reviewed again at geth's next release."
+    },
+    {
+      "id": "CVE-2026-135389",
+      "package": "github.com/pion/dtls/v3",
+      "until": "2027-02-02",
+      "why": "The flaw is in a DTLS 1.2 server's handshake: flight 4 caches a resumable session before Finished and client authentication. In geth of ethereum/client-go:v1.17.11, geth's newest release, which links github.com/pion/dtls/v3 v3.1.5. The function table (.gopclntab) of that geth holds none of pion/dtls's handshake, signature, flight, session or server code among the 1 functions of it linked, and geth's peer-to-peer runs over RLPx, not DTLS. The image runs the devnet's local L1 only, inside the cluster. Reviewed again at geth's next release."
     }
   ]
 }

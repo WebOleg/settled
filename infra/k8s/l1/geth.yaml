@@ -27,7 +27,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: init
-          image: ethereum/client-go:v1.17.10@sha256:5015dcab74ec5c9ef6584ada930ea353264a1c4e72383f256802e3178e10918c
+          image: ethereum/client-go:v1.17.11@sha256:737481a9112bf727fb90956f008ffc8d2e014cd27e436b2561b1d77815f358b1
           command: [sh, -ec]
           args:
             - |
@@ -45,7 +45,7 @@ spec:
             - {name: tmp, mountPath: /tmp}
       containers:
         - name: geth
-          image: ethereum/client-go:v1.17.10@sha256:5015dcab74ec5c9ef6584ada930ea353264a1c4e72383f256802e3178e10918c
+          image: ethereum/client-go:v1.17.11@sha256:737481a9112bf727fb90956f008ffc8d2e014cd27e436b2561b1d77815f358b1
           args:
             - --datadir=/data
             - --networkid=3151908

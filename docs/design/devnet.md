@@ -17,7 +17,7 @@ A proof-of-stake network started from genesis, with the clients and settings bel
 
 | Part | Choice | Reason |
 |---|---|---|
-| Execution client | geth v1.17.10 | The reference execution client; arm64 image available |
+| Execution client | geth v1.17.11 | The reference execution client; arm64 image available |
 | Consensus client | Lighthouse v8.3.3 | Beacon node and validator client ship in one image |
 | Genesis | ethereum-genesis-generator 6.2.9 | Builds matching execution and consensus genesis and validator keys in one tool |
 | Forks | Fulu and Osaka (Fusaka) active at genesis; Gloas and Amsterdam (Glamsterdam) off | Matches mainnet when this was written: Fusaka active, Glamsterdam without a mainnet date. The L2 must run against the L1 rules it will meet in production. |
