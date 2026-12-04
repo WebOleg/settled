@@ -90,8 +90,16 @@ in_step() {
     sleep 3
   done
   n=$((v - 2))
-  a="$(hash_at "$SEQ_EL" "$n")"; b="$(hash_at "$VER_EL" "$n")"
-  [ -n "$a" ] && [ "$a" = "$b" ] || fail "block $n: the sequencer has ${a:-nothing}, the verifier ${b:-nothing}"
+  # The op-reth Service spreads calls over the three sequencers' op-reth, and one just
+  # restarted may not hold block n yet: ask again for up to 30 s, until both answer the
+  # same. Two different hashes for 30 s are a fork, and fail.
+  t1="$(date +%s)"
+  while :; do
+    a="$(hash_at "$SEQ_EL" "$n")"; b="$(hash_at "$VER_EL" "$n")"
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then break; fi
+    [ $(($(date +%s) - t1)) -lt 30 ] || fail "block $n: the sequencer has ${a:-nothing}, the verifier ${b:-nothing}"
+    sleep 1
+  done
   echo "in step          unsafe $v of the sequencer's $s, safe $vs; block $n the same on both, $(($(date +%s) - t0)) s after the step"
 }
 
