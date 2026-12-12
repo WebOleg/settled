@@ -4,7 +4,7 @@
 # against go.sum. The image it runs in has no shell and no package manager, and runs as
 # an unprivileged user. Each base image is pinned by digest, the same as the deposit
 # indexer's.
-FROM golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN GOTOOLCHAIN=local GOFLAGS=-mod=readonly go mod download
