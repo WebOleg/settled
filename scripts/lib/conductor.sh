@@ -61,6 +61,18 @@ conductor_leader() {
   echo "${leaders[0]}"
 }
 
+# conductor_leader_wait <ns>: conductor_leader, asked again for up to 60 s: a cluster
+# just bootstrapped, or one whose leader just left, elects within a few seconds.
+conductor_leader_wait() {
+  local ns="$1" t0 l
+  t0="$(date +%s)"
+  until l="$(conductor_leader "$ns" 2>/dev/null)"; do
+    [ $(($(date +%s) - t0)) -lt 60 ] || { conductor_leader "$ns"; return 1; }
+    sleep 2
+  done
+  echo "$l"
+}
+
 # conductor_active <ns>: the index of the op-node that sequences; fails if not exactly one.
 conductor_active() {
   local ns="$1" i active=()
@@ -77,15 +89,15 @@ conductor_active() {
 # is resumed. Then exactly one conductor leads, its op-node is the one that sequences,
 # and the unsafe head moves.
 conductor_form() {
-  local ns="$1" i m leader active head n0 n1
+  local ns="$1" i m leader active head n0 n1 t0
   if ! active="$(conductor_active "$ns" 2>/dev/null)"; then
-    leader="$(conductor_leader "$ns")" || return 1
+    leader="$(conductor_leader_wait "$ns")" || return 1
     [ "$leader" = 0 ] || { echo "conductor: no sequencer sequences and conductor $leader leads, not 0" >&2; return 1; }
     head="$(sequencer_rpc "$ns" 0 optimism_syncStatus '[]' | jq -r '.unsafe_l2.hash')" || return 1
     sequencer_rpc "$ns" 0 admin_startSequencer "[\"$head\"]" >/dev/null || return 1
     echo "conductor: op-node-0 sequences from its unsafe head $head"
   fi
-  leader="$(conductor_leader "$ns")" || return 1
+  leader="$(conductor_leader_wait "$ns")" || return 1
   m="$(conductor_rpc "$ns" "$leader" conductor_clusterMembership '[]')" || return 1
   for i in 0 1 2; do
     if ! jq -e --arg id "op-conductor-$i" '.servers[] | select(.id == $id)' <<<"$m" >/dev/null; then
@@ -103,9 +115,15 @@ conductor_form() {
       echo "conductor: op-conductor-$i resumed"
     fi
   done
-  leader="$(conductor_leader "$ns")" || return 1
-  active="$(conductor_active "$ns")" || return 1
-  [ "$leader" = "$active" ] || { echo "conductor: conductor $leader leads, op-node $active sequences" >&2; return 1; }
+  # After the resume the leader's op-node may take a moment to be the one sequencing.
+  t0="$(date +%s)"
+  while :; do
+    leader="$(conductor_leader_wait "$ns")" || return 1
+    active="$(conductor_active "$ns" 2>/dev/null || echo none)"
+    [ "$leader" != "$active" ] || break
+    [ $(($(date +%s) - t0)) -lt 60 ] || { echo "conductor: conductor $leader leads, op-node $active sequences" >&2; return 1; }
+    sleep 2
+  done
   n0="$(sequencer_rpc "$ns" "$active" optimism_syncStatus '[]' | jq -r '.unsafe_l2.number')" || return 1
   sleep 6
   n1="$(sequencer_rpc "$ns" "$active" optimism_syncStatus '[]' | jq -r '.unsafe_l2.number')" || return 1

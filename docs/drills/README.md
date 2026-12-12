@@ -19,7 +19,7 @@ post-mortem of a run: its timeline, its impact, what it found and what follows.
 
 ## What the first runs found
 
-The drills' first runs, on a long-lived devnet and in CI, found six faults before
+The drills' first runs, on a long-lived devnet and in CI, found seven faults before
 they could hide one, each fixed in its own commit:
 
 | Found | Fixed |
@@ -30,6 +30,7 @@ they could hide one, each fixed in its own commit:
 | In CI the verifier rebuild stopped as peer-to-peer came back: the rollout deleted the verifier's restarting pod after the controller had already removed it, and took the NotFound for a failure | A pod already gone is no error (`--ignore-not-found`) |
 | In CI the true-root dispute found another game at the index it had read before creating its own: another game had been created in between | The drill finds its game by type, root and creator from that index on |
 | In CI the upgrade compared a block through the op-reth Service, which spreads calls over the three sequencers, and reached the one just restarted before it held the block | The comparison asks again for up to 30 s; two different hashes that long still fail |
+| In CI the conductor cluster, just bootstrapped, had no leader yet when it was first asked, and the L2 did not come up | The leader is asked again for up to 60 s, and the leader's `op-node` given as long to be the one sequencing |
 
 The same runs found admission starting the image policies before all of
 policy-controller's webhooks could be reached; it now waits for all four.
